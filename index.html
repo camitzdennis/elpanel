@@ -68,7 +68,9 @@ button:focus-visible,input:focus-visible{outline:3px solid var(--cold);outline-o
 .bar i{display:block;height:7px;border-radius:99px;background:rgba(255,255,255,.06);overflow:hidden}
 .bar i span{display:block;height:100%;border-radius:99px;background:var(--acc)}
 .bar.y i span{opacity:.45}
+.bar{grid-template-columns:42px minmax(0,1fr) auto}
 .bar b{color:var(--ink);font-weight:700;white-space:nowrap;min-width:64px;text-align:right}
+.bar b em{font-style:normal;color:var(--mute);font-weight:600;margin-left:10px;display:inline-block;min-width:44px;text-align:right}
 .ctrl{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;border-top:1px solid var(--line);padding-top:12px}
 .note{font-size:12px;font-weight:700;color:var(--neonLime)}
 .row{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
@@ -539,7 +541,17 @@ function enhetsforbrukning(kalla, namn) {
   if (ef.datum === addDay(now.date, -1)) return {igar: v.idag, idag: null};  // hämtat igår – dess "idag" är vår igår
   return null;
 }
+/* Dygnets snittpris (öre/kWh) i vald visning, viktat efter husets förbrukning per timme. */
+function dygnsPris(d) {
+  const spot = Object.fromEntries(((state.priser || {})[d]) || []), rader = ((state.forbrukning || {})[d]) || [];
+  const med = rader.filter(r => r[1] > 0 && (spot[r[0]] != null || r[2] != null));
+  const kwh = med.reduce((a, r) => a + r[1], 0);
+  if (kwh > 0) return med.reduce((a, r) => a + (kostnadKr(r[1], spot[r[0]], r[2]) || 0), 0) / kwh * 100;
+  const v = Object.values(spot);
+  return v.length ? v.reduce((a, s) => a + visatPris(s), 0) / v.length : null;
+}
 function renderDevices(c, mode) {
+  const nu = stockholm(), pris = {igar: dygnsPris(addDay(nu.date, -1)), idag: dygnsPris(nu.date)};
   const enheter = state.enheter || {}, kort = [];
   const alla = Object.keys(KALLOR).flatMap(k => Object.entries(enheter[k] || {}).map(([namn, info]) => [k, namn, info]));
   const maxKwh = Math.max(1, ...alla.flatMap(([k, n]) => { const u = enhetsforbrukning(k, n) || {}; return [u.igar || 0, u.idag || 0]; }));
@@ -548,7 +560,7 @@ function renderDevices(c, mode) {
     const delta = mode === 'hoj' ? ds.hojning : mode === 'sank' ? -ds.sankning : 0;
     const klass = styrd && delta > 0 ? 'hoj' : styrd && delta < 0 ? 'sank' : 'normal';
     const id = `${kalla}::${namn}`, u = enhetsforbrukning(kalla, namn);
-    const stapel = (etikett, v, cls) => `<div class="bar ${cls}"><span>${etikett}</span><i><span style="width:${v == null ? 0 : Math.max(2, v / maxKwh * 100)}%"></span></i><b>${v == null ? '–' : fmt(v) + ' kWh'}</b></div>`;
+    const stapel = (etikett, v, cls, p) => `<div class="bar ${cls}"><span>${etikett}</span><i><span style="width:${v == null ? 0 : Math.max(2, v / maxKwh * 100)}%"></span></i><b>${v == null ? '–' : fmt(v) + ' kWh'}${v != null && p != null ? `<em>${kr(v * p / 100)} kr</em>` : ''}</b></div>`;
     const [heltal, dec] = fmt(info.bor).split(',');
     kort.push(`<div class="dev ${kalla} ${ds.styr ? 'on' : 'off'}">
       <div class="devtop"><b>${esc(namn)}</b><span class="src">${esc(KALLOR[kalla].namn.toUpperCase())}</span></div>
@@ -561,13 +573,13 @@ function renderDevices(c, mode) {
         </div>
       </div>
       ${ds.styr && !ds.hojning && !ds.sankning ? '<div class="note">◆ Hålls jämn – följer inte elpriset</div>' : ''}
-      ${u ? `<div class="bars">${stapel('Igår', u.igar, 'y')}${stapel('Idag', u.idag, '')}</div>` : ''}
+      ${u ? `<div class="bars">${stapel('Igår', u.igar, 'y', pris.igar)}${stapel('Idag', u.idag, '', pris.idag)}</div>` : ''}
       <div class="ctrl"><label class="switch"><input type="checkbox" data-styr="${esc(id)}" ${ds.styr ? 'checked' : ''}> Styr</label>
       ${ds.styr ? `<span title="Normaltemperatur">${stepper('bas:' + id, ds.bas, ' °C')}</span>` : ''}</div>
     </div>`);
   }
   $('devices').innerHTML = kort.join('') || '<p class="mute">Inga enheter rapporterade ännu. Klicka på Verkställ nu så hämtas de.</p>';
-  $('devNote').textContent = 'Siffran vid plus och minus är normaltemperaturen. Den höjs och sänks enligt grafen.';
+  $('devNote').textContent = `Siffran vid plus och minus är normaltemperaturen. Kostnaden är enhetens kWh × dygnets snittpris (${vyText()}), viktat efter husets förbrukning – en uppskattning.`;
 }
 const SETTINGS = [
   ['hojning', 'Höjning under billiga timmar', ' °C', .5, 0, 4],
