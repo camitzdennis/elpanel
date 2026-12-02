@@ -83,6 +83,21 @@ button:focus-visible,input:focus-visible{outline:3px solid var(--cold);outline-o
 .kpi .u{font-size:14px;color:var(--mute);font-weight:600;margin-left:3px}
 .save{margin-top:8px;font-size:14px}
 @media(max-width:600px){.kpis{grid-template-columns:1fr}.kpi .row{gap:4px 14px}}
+.mon{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.3fr);gap:24px;align-items:start}
+.mtot{font-size:clamp(40px,6vw,56px);font-weight:800;line-height:1;letter-spacing:-.02em;white-space:nowrap}
+.mtot small{font-size:20px;color:var(--mute);font-weight:700;margin-left:4px}
+.prog{height:6px;border-radius:99px;background:rgba(255,255,255,.07);overflow:hidden;margin:14px 0 6px}
+.prog span{display:block;height:100%;background:var(--neonCyan)}
+.parts{display:grid;gap:8px}
+.part{display:grid;grid-template-columns:130px minmax(0,1fr) 80px;gap:10px;align-items:center;font-size:14px}
+.part i{display:block;height:7px;border-radius:99px;background:rgba(255,255,255,.06);overflow:hidden}
+.part i span{display:block;height:100%}
+.part b{text-align:right;white-space:nowrap}
+.costs{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:10px 20px;margin-top:6px}
+.costs label{display:grid;gap:4px;font-size:14px;color:var(--mute)}
+.costs input{font:inherit;font-size:16px;font-weight:700;color:var(--ink);background:var(--soft);border:1px solid var(--line);border-radius:10px;padding:10px 12px;min-height:44px;width:100%}
+h3{font-size:16px;margin:22px 0 6px}
+@media(max-width:700px){.mon{grid-template-columns:1fr}.part{grid-template-columns:minmax(0,1fr) 70px 70px}}
 .runs{list-style:none;margin:0;padding:0}
 .runs li{display:flex;gap:12px;padding:10px 0;border-bottom:1px solid var(--line);align-items:baseline;flex-wrap:wrap}
 .runs a{color:inherit;font-weight:600}
@@ -150,6 +165,20 @@ button:focus-visible,input:focus-visible{outline:3px solid var(--cold);outline-o
     <p class="mute" style="margin:10px 0 0">Från Tibber och Easee. Timdata kan komma med några timmars fördröjning.</p>
   </section>
 
+  <section class="card hide" id="manadCard">
+    <h2 id="manadRubrik">Månadens elkostnad</h2>
+    <div class="mon">
+      <div>
+        <div class="lab">Prognos hela månaden</div>
+        <div class="mtot" id="mTotal">–</div>
+        <div class="prog"><span id="mProg"></span></div>
+        <div class="mute" id="mInfo"></div>
+      </div>
+      <div class="parts" id="mParts"></div>
+    </div>
+    <p class="mute" style="margin:14px 0 0" id="mNote"></p>
+  </section>
+
   <section class="card">
     <h2>Enheter</h2>
     <div class="grid" id="devices"></div>
@@ -161,6 +190,8 @@ button:focus-visible,input:focus-visible{outline:3px solid var(--cold);outline-o
       <label class="switch"><input type="checkbox" id="pause"> Pausa styrningen</label>
     </div>
     <div class="settings" id="settings"></div>
+    <h3>Elnät och avgifter <span class="mute" style="font-weight:500">(inkl. moms, för månadsprognosen)</span></h3>
+    <div class="costs" id="costs"></div>
     <div class="actions">
       <button class="btn primary" id="saveApply" type="button" disabled>Spara och verkställ nu</button>
       <button class="btn" id="save" type="button" disabled>Spara</button>
@@ -241,6 +272,7 @@ function render() {
   const kwhAt = (src, d, h) => ((src[d] || []).find(r => r[0] === h) || [])[1];
   const p = dagar.flatMap(([d, namn]) => plan(priser[d] || [], c).map((x, i) => ({...x, d, start: i === 0 ? namn : null, kwh: kwhAt(forb, d, x.h), bil: kwhAt(ladd, d, x.h)})));
   renderForbrukning(now, priser, forb, ladd);
+  renderManad(c, now, forb);
   const cur = plan(priser[now.date] || [], c).find(x => x.h === now.hour);
   const mode = c.pausad ? 'paus' : (cur?.mode || 'normal');
 
@@ -255,6 +287,7 @@ function render() {
   drawChart();
   renderDevices(c, mode);
   renderSettings(c);
+  if (!document.activeElement || !document.activeElement.dataset || !document.activeElement.dataset.cost) renderCosts(c);
   const dirty = JSON.stringify(draft) !== JSON.stringify(saved);
   for (const b of ['save', 'saveApply', 'reset']) $(b).disabled = !dirty;
   if (!dirty) $('saveApply').disabled = false;
@@ -262,6 +295,49 @@ function render() {
 }
 
 let chartData = {p: [], now: null};
+const KOSTNADSFALT = [
+  ['nat_fast_kr_ar', 'Elnät, fast avgift', 'kr/år'],
+  ['nat_overforing_ore', 'Elnät, överföring', 'öre/kWh'],
+  ['energiskatt_ore', 'Energiskatt', 'öre/kWh'],
+  ['elhandel_fast_kr_man', 'Elhandel, månadsavgift', 'kr/mån'],
+];
+const kr = v => Math.round(v).toLocaleString('sv-SE');
+function renderManad(c, now, forb) {
+  const dagar = (state.dagar || []).filter(d => d[0] < now.date).sort((a, b) => a[0] < b[0] ? -1 : 1);
+  $('manadCard').classList.toggle('hide', !dagar.length);
+  if (!dagar.length) return;
+  const k = {...(defaults.kostnad || {}), ...(c.kostnad || {})};
+  const [y, m] = now.date.split('-').map(Number), manad = now.date.slice(0, 7);
+  const dim = new Date(Date.UTC(y, m, 0)).getUTCDate();
+  const iManad = dagar.filter(d => d[0].startsWith(manad));
+  const fonster = iManad.length >= 7 ? iManad : dagar.slice(-7);
+  const snittKwh = fonster.reduce((a, d) => a + d[1], 0) / fonster.length;
+  const prisFonster = fonster.filter(d => d[2] != null);
+  const snittPris = prisFonster.length ? prisFonster.reduce((a, d) => a + d[2], 0) / prisFonster.reduce((a, d) => a + d[1], 0) : 0;
+  const kvar = dim - iManad.length;  // inklusive idag
+  const kwhHittills = iManad.reduce((a, d) => a + d[1], 0);
+  const elHittills = iManad.reduce((a, d) => a + (d[2] ?? d[1] * snittPris), 0);
+  const kwh = kwhHittills + snittKwh * kvar;
+  const delar = [
+    ['El (Tibber)', elHittills + snittKwh * snittPris * kvar, 'var(--neonCyan)'],
+    ['Elnät, överföring', kwh * (k.nat_overforing_ore || 0) / 100, 'var(--neonMag)'],
+    ['Energiskatt', kwh * (k.energiskatt_ore || 0) / 100, 'var(--neonHot)'],
+    ['Elnät, fast', (k.nat_fast_kr_ar || 0) / 12, '#8592A3'],
+    ['Elhandel, avgift', k.elhandel_fast_kr_man || 0, '#5A6675'],
+  ];
+  const total = delar.reduce((a, d) => a + d[1], 0), max = Math.max(...delar.map(d => d[1]), 1);
+  const manadNamn = new Date(Date.UTC(y, m - 1, 15)).toLocaleString('sv-SE', {month: 'long'});
+  $('manadRubrik').textContent = `Elkostnad ${manadNamn}`;
+  $('mTotal').innerHTML = `≈ ${kr(total)}<small>kr</small>`;
+  $('mProg').style.width = `${iManad.length / dim * 100}%`;
+  $('mInfo').textContent = `${fmt(kwh)} kWh väntat · ${iManad.length} av ${dim} dagar klara · snitt ${fmt(snittKwh)} kWh/dag (${iManad.length >= 7 ? 'månadens snitt' : 'senaste 7 dagarna'})`;
+  $('mParts').innerHTML = delar.map(([namn, v, farg]) => `<div class="part"><span>${namn}</span><i><span style="width:${v / max * 100}%;background:${farg}"></span></i><b>${kr(v)} kr</b></div>`).join('');
+  $('mNote').textContent = `Inkl. moms. Tibbers kostnad för hela dygn${k.natbolag ? ', nätavgifter för ' + k.natbolag : ''}. Idag räknas med snittet tills dygnet är klart.`;
+}
+function renderCosts(c) {
+  const k = {...(defaults.kostnad || {}), ...(c.kostnad || {})};
+  $('costs').innerHTML = KOSTNADSFALT.map(([key, label, unit]) => `<label>${label} (${unit})<input type="number" inputmode="decimal" step="any" min="0" data-cost="${key}" value="${esc(k[key] ?? '')}"></label>`).join('');
+}
 function renderForbrukning(now, priser, forb, ladd) {
   const dagar = [[addDay(now.date, -1), 'Igår'], [now.date, 'Idag hittills']];
   const har = dagar.some(([d]) => (forb[d] || []).length || (ladd[d] || []).length);
@@ -412,6 +488,10 @@ document.addEventListener('change', e => {
     setDevice(kalla, namn, patch); render();
   }
   if (e.target.id === 'pause') { draft.pausad = e.target.checked; render(); }
+  if (e.target.dataset.cost) {
+    const v = parseFloat(String(e.target.value).replace(',', '.'));
+    if (!isNaN(v) && v >= 0) { draft.kostnad = {...(draft.kostnad || {}), [e.target.dataset.cost]: v}; render(); }
+  }
 });
 async function save(apply) {
   const msg = $('saveMsg'); msg.className = 'msg'; msg.textContent = 'Sparar…';
