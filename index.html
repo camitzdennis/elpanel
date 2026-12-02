@@ -154,7 +154,7 @@ h3{font-size:16px;margin:22px 0 6px}
       <div class="row">
         <div class="mute" id="nowPrice"></div>
         <div class="tabs" role="group" aria-label="Prisvisning">
-          <button type="button" id="vySpot" aria-pressed="true">Spotpris</button>
+          <button type="button" id="vySpot" aria-pressed="true">Elpris (Tibber)</button>
           <button type="button" id="vyTotal" aria-pressed="false">Totalpris</button>
         </div>
       </div>
@@ -238,20 +238,19 @@ function totalOre(spot, c) {
   const k = {...(defaults.kostnad || {}), ...((c || cfg()).kostnad || {})};
   return (spot + (k.tibber_paslag_ore ?? 12.5) / 1.25) * 1.25 + (k.nat_overforing_ore ?? 0) + (k.energiskatt_ore ?? 0);
 }
-const visatPris = (spot, c) => prisVy === 'total' ? totalOre(spot, c) : spot;
+/* Elpris = det Tibber tar: (spot + påslag) × moms. */
+function elOre(spot, c) { const k = {...(defaults.kostnad || {}), ...((c || cfg()).kostnad || {})}; return (spot + (k.tibber_paslag_ore ?? 12.5) / 1.25) * 1.25; }
+const visatPris = (spot, c) => prisVy === 'total' ? totalOre(spot, c) : elOre(spot, c);
 const kost = c => ({...(defaults.kostnad || {}), ...((c || cfg()).kostnad || {})});
 /* Kostnad för en mängd kWh i vald visning.
    spot: kWh × spotpris (exkl. moms).  total: Tibbers faktiska kostnad (eller spot+påslag+moms) + överföring + skatt. */
 function kostnadKr(kwh, spotOre, tibberKr, c) {
   const k = kost(c), paslagEx = (k.tibber_paslag_ore ?? 12.5) / 1.25;
-  if (prisVy === 'spot') {
-    if (spotOre != null) return kwh * spotOre / 100;
-    return tibberKr != null ? tibberKr / 1.25 - kwh * paslagEx / 100 : null;
-  }
   const el = tibberKr != null ? tibberKr : spotOre != null ? kwh * (spotOre + paslagEx) * 1.25 / 100 : null;
-  return el == null ? null : el + kwh * ((k.nat_overforing_ore ?? 0) + (k.energiskatt_ore ?? 0)) / 100;
+  if (el == null || prisVy !== 'total') return el;
+  return el + kwh * ((k.nat_overforing_ore ?? 0) + (k.energiskatt_ore ?? 0)) / 100;
 }
-const vyText = () => prisVy === 'total' ? 'allt inräknat' : 'spot exkl. moms';
+const vyText = () => prisVy === 'total' ? 'allt inräknat' : 'elpris från Tibber inkl. moms';
 
 /* ---------- GitHub ---------- */
 async function gh(path, opts = {}) {
@@ -312,7 +311,7 @@ function render() {
   $('statusDot').style.background = c.pausad ? 'var(--mute)' : 'var(--neonCyan)';
   $('nowMode').textContent = MODES[mode];
   $('nowMode').style.color = mode === 'hoj' ? 'var(--neonHot)' : mode === 'sank' ? 'var(--neonCold)' : 'var(--ink)';
-  $('nowPrice').textContent = cur ? `${fmt(visatPris(cur.ore, c))} öre/kWh kl ${String(now.hour).padStart(2, '0')} ${prisVy === 'total' ? '(allt inräknat)' : '(spot exkl. moms)'}` : '';
+  $('nowPrice').textContent = cur ? `${fmt(visatPris(cur.ore, c))} öre/kWh kl ${String(now.hour).padStart(2, '0')} ${prisVy === 'total' ? '(allt inräknat)' : '(elpris, Tibber)'}` : '';
   $('vySpot').setAttribute('aria-pressed', String(prisVy === 'spot')); $('vyTotal').setAttribute('aria-pressed', String(prisVy === 'total'));
   $('lastRun').textContent = state.kord ? `Senaste körning ${new Date(state.kord).toLocaleString('sv-SE', {dateStyle: 'short', timeStyle: 'short'})}` + (state.anrop_kvar ? ` · ${state.anrop_kvar} Daikin-anrop kvar idag` : '') : 'Ingen körning ännu';
   $('chartNote').textContent = !p.length ? 'Inga priser sparade ännu – kommer vid nästa körning.' : priser[imorgon] ? '' : 'Morgondagens priser kommer efter ca 13:00.';
@@ -379,8 +378,11 @@ function renderManad(c, now, forb) {
   if (!r) return;
   const {k} = r, paslagEx = (k.tibber_paslag_ore ?? 12.5) / 1.25;
   const spotKr = r.el / 1.25 - r.kwh * paslagEx / 100;
-  const delar = prisVy === 'spot' ? [
-    ['Spot (exkl. moms)', spotKr, 'var(--neonCyan)'],
+  const delar = prisVy !== 'total' ? [
+    ['Spot', spotKr, 'var(--neonCyan)'],
+    ['Tibber, påslag', r.kwh * paslagEx / 100, '#2A9DB0'],
+    ['Moms på el', r.el - spotKr - r.kwh * paslagEx / 100, '#3C6E91'],
+    ['Elhandel, avgift', k.elhandel_fast_kr_man || 0, '#5A6675'],
   ] : [
     ['Spot', spotKr, 'var(--neonCyan)'],
     ['Tibber, påslag', r.kwh * paslagEx / 100, '#2A9DB0'],
@@ -392,7 +394,7 @@ function renderManad(c, now, forb) {
   ];
   const total = delar.reduce((a, d) => a + d[1], 0), max = Math.max(...delar.map(d => d[1]), 1);
   const [y, m] = now.date.split('-').map(Number);
-  $('mLab').textContent = prisVy === 'total' ? 'Prognos hela månaden, allt inräknat' : 'Prognos hela månaden, bara spot';
+  $('mLab').textContent = prisVy === 'total' ? 'Prognos hela månaden, allt inräknat' : 'Prognos hela månaden, Tibber-fakturan';
   $('manadRubrik').textContent = `Elkostnad ${new Date(Date.UTC(y, m - 1, 15)).toLocaleString('sv-SE', {month: 'long'})}`;
   $('mTotal').innerHTML = `≈ ${kr(total)}<small>kr</small>`;
   $('mProg').style.width = `${r.hela / r.dim * 100}%`;
@@ -400,7 +402,7 @@ function renderManad(c, now, forb) {
   $('mInfo').textContent = `${fmt(r.kwh)} kWh väntat · ${r.hela} av ${r.dim} dagar klara · ${fmt(r.snittKwh)} kWh/dag (från ${r.kalla}) · ${fmt(prisKwh)} öre/kWh ${vyText()}`;
   $('mParts').innerHTML = delar.filter(d => d[1] > 0.5).map(([namn, v, farg]) => `<div class="part"><span>${namn}</span><i><span style="width:${v / max * 100}%;background:${farg}"></span></i><b>${kr(v)} kr</b></div>`).join('');
   const prisKalla = [r.hela ? 'Tibbers faktiska kostnad för klara dagar' : '', r.spotDagar ? `spotpris + påslag för ${r.spotDagar === 2 ? 'idag och imorgon' : 'idag'}` : ''].filter(Boolean).join(' och ');
-  $('mNote').textContent = `${prisVy === 'total' ? 'Allt inräknat, inkl. moms.' : 'Bara spotkostnaden (exkl. moms, påslag, nät och skatt) – växla till Totalpris för hela räkningen.'} Bara den här månaden räknas. Elpriset bygger på ${prisKalla}; resten av månaden antas kosta samma snittpris.`;
+  $('mNote').textContent = `${prisVy === 'total' ? 'Allt inräknat, inkl. moms – Tibber och E.ON tillsammans.' : 'Det Tibber fakturerar (inkl. moms). E.ON:s nätfaktura med energiskatt tillkommer – växla till Totalpris för hela räkningen.'} Bara den här månaden räknas. Elpriset bygger på ${prisKalla}; resten av månaden antas kosta samma snittpris.`;
 }
 function renderCosts(c) {
   const k = {...(defaults.kostnad || {}), ...(c.kostnad || {})};
@@ -486,11 +488,11 @@ function visaTimme(i) {
   const prisInkl = (x.ore + chartData.paslag / 1.25) * 1.25;  // spot + Tibbers påslag, inkl. moms
   const rad = (a, b) => `<div class="r"><span>${a}</span><span>${b}</span></div>`;
   let h = `<div class="t">${dag} ${tim}</div>`;
-  h += rad('Spotpris (exkl. moms)', `${fmt(x.ore)} öre`) + rad('Totalpris', `${fmt(totalOre(x.ore))} öre`) + rad('Läge', MODES[x.mode]);
+  h += rad('Spotpris (exkl. moms)', `${fmt(x.ore)} öre`) + rad('Elpris (Tibber)', `${fmt(elOre(x.ore))} öre`) + rad('Totalpris', `${fmt(totalOre(x.ore))} öre`) + rad('Läge', MODES[x.mode]);
   if (typeof x.kwh === 'number') {
     h += rad('Hela huset', `${fmt(x.kwh)} kWh`);
     if (typeof x.bil === 'number' && x.bil > 0.05) h += rad('varav elbil', `${fmt(x.bil)} kWh`);
-    h += rad(prisVy === 'total' ? 'Kostnad, allt inräknat' : 'Kostnad, spot', `${fmt(kostnadKr(x.kwh, x.ore, typeof x.kr === 'number' ? x.kr : null))} kr`);
+    h += rad(prisVy === 'total' ? 'Kostnad, allt inräknat' : 'Kostnad, Tibber', `${fmt(kostnadKr(x.kwh, x.ore, typeof x.kr === 'number' ? x.kr : null))} kr`);
   } else if (typeof x.bil === 'number' && x.bil > 0.05) {
     h += rad('Elbil', `${fmt(x.bil)} kWh`);
   } else {
