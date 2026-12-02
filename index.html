@@ -191,7 +191,7 @@ function plan(prices, c) {
 const cfg = () => ({...defaults, ...draft, pumpar: {...(defaults.pumpar || {}), ...(draft.pumpar || {})}, element: {...(defaults.element || {}), ...(draft.element || {})}});
 function devSettings(c, kalla, namn) {
   const k = KALLOR[kalla], egen = (c[k.grupp] || {})[namn] || {};
-  return {bas: egen.bas ?? c.bastemperatur, styr: egen.styr ?? k.standardStyr};
+  return {bas: egen.bas ?? c.bastemperatur, styr: egen.styr ?? k.standardStyr, hojning: egen.hojning ?? c.hojning, sankning: egen.sankning ?? c.sankning};
 }
 const stockholm = () => { const p = Object.fromEntries(new Intl.DateTimeFormat('sv-SE', {timeZone: 'Europe/Stockholm', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', hour12: false}).formatToParts(new Date()).map(x => [x.type, x.value])); return {date: `${p.year}-${p.month}-${p.day}`, hour: +p.hour % 24}; };
 const addDay = (d, n) => { const t = new Date(d + 'T12:00:00Z'); t.setUTCDate(t.getUTCDate() + n); return t.toISOString().slice(0, 10); };
@@ -256,11 +256,12 @@ function stepper(id, value, unit) {
 function renderDevices(c, mode) {
   const enheter = state.enheter || {}, kort = [];
   for (const kalla of Object.keys(KALLOR)) for (const [namn, info] of Object.entries(enheter[kalla] || {})) {
-    const ds = devSettings(c, kalla, namn), delta = mode === 'hoj' ? c.hojning : mode === 'sank' ? -c.sankning : 0;
+    const ds = devSettings(c, kalla, namn), delta = mode === 'hoj' ? ds.hojning : mode === 'sank' ? -ds.sankning : 0;
     const id = `${kalla}::${namn}`;
     kort.push(`<div class="dev ${ds.styr ? '' : 'off'}">
       <div class="devtop"><b>${esc(namn)}</b><span class="src">${esc(KALLOR[kalla].namn)}${info.rum && info.rum !== namn ? ' · ' + esc(info.rum) : ''}</span></div>
       <div class="temps"><span>Inställt nu<b>${fmt(info.bor)} °C</b></span>${info.temp != null ? `<span>Rummet<b>${fmt(info.temp)} °C</b></span>` : ''}${ds.styr && !c.pausad ? `<span>Enligt plan<b>${fmt(ds.bas + delta)} °C</b></span>` : ''}</div>
+      ${ds.styr && !ds.hojning && !ds.sankning ? '<div class="mute">Hålls jämn – följer inte elpriset</div>' : ''}
       ${info.status && !['styrs', 'styrs inte'].includes(info.status) ? `<div class="mute">${esc(info.status)}</div>` : ''}
       <div class="row"><label class="switch"><input type="checkbox" data-styr="${esc(id)}" ${ds.styr ? 'checked' : ''}> Styr efter pris</label>
       ${ds.styr ? `<span>${stepper('bas:' + id, ds.bas, ' °C')}</span>` : ''}</div>
@@ -286,7 +287,8 @@ function renderSettings(c) {
 function setDevice(kalla, namn, patch) {
   const g = KALLOR[kalla].grupp, c = cfg();
   draft[g] = {...(draft[g] || {})};
-  draft[g][namn] = {...devSettings(c, kalla, namn), ...((c[g] || {})[namn] || {}), ...patch};
+  const ds = devSettings(c, kalla, namn);
+  draft[g][namn] = {bas: ds.bas, styr: ds.styr, ...((c[g] || {})[namn] || {}), ...patch};
 }
 document.addEventListener('click', e => {
   const b = e.target.closest('[data-step]'); if (!b) return;
