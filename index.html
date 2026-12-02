@@ -378,12 +378,8 @@ function renderManad(c, now, forb) {
   if (!r) return;
   const {k} = r, paslagEx = (k.tibber_paslag_ore ?? 12.5) / 1.25;
   const spotKr = r.el / 1.25 - r.kwh * paslagEx / 100;
-  const delar = prisVy !== 'total' ? [
-    ['Spot', spotKr, 'var(--neonCyan)'],
-    ['Tibber, påslag', r.kwh * paslagEx / 100, '#2A9DB0'],
-    ['Moms på el', r.el - spotKr - r.kwh * paslagEx / 100, '#3C6E91'],
-    ['Elhandel, avgift', k.elhandel_fast_kr_man || 0, '#5A6675'],
-  ] : [
+  // Prognosen visar alltid hela räkningen (Tibber + E.ON), oavsett prisvisning.
+  const delar = [
     ['Spot', spotKr, 'var(--neonCyan)'],
     ['Tibber, påslag', r.kwh * paslagEx / 100, '#2A9DB0'],
     ['Moms på el', r.el - spotKr - r.kwh * paslagEx / 100, '#3C6E91'],
@@ -394,15 +390,15 @@ function renderManad(c, now, forb) {
   ];
   const total = delar.reduce((a, d) => a + d[1], 0), max = Math.max(...delar.map(d => d[1]), 1);
   const [y, m] = now.date.split('-').map(Number);
-  $('mLab').textContent = prisVy === 'total' ? 'Prognos hela månaden, allt inräknat' : 'Prognos hela månaden, Tibber-fakturan';
+  $('mLab').textContent = 'Prognos hela månaden, allt inräknat';
   $('manadRubrik').textContent = `Elkostnad ${new Date(Date.UTC(y, m - 1, 15)).toLocaleString('sv-SE', {month: 'long'})}`;
   $('mTotal').innerHTML = `≈ ${kr(total)}<small>kr</small>`;
   $('mProg').style.width = `${r.hela / r.dim * 100}%`;
   const prisKwh = total / r.kwh * 100;
-  $('mInfo').textContent = `${fmt(r.kwh)} kWh väntat · ${r.hela} av ${r.dim} dagar klara · ${fmt(r.snittKwh)} kWh/dag (från ${r.kalla}) · ${fmt(prisKwh)} öre/kWh ${vyText()}`;
+  $('mInfo').textContent = `${fmt(r.kwh)} kWh väntat · ${r.hela} av ${r.dim} dagar klara · ${fmt(r.snittKwh)} kWh/dag (från ${r.kalla}) · ${fmt(prisKwh)} öre/kWh allt inräknat`;
   $('mParts').innerHTML = delar.filter(d => d[1] > 0.5).map(([namn, v, farg]) => `<div class="part"><span>${namn}</span><i><span style="width:${v / max * 100}%;background:${farg}"></span></i><b>${kr(v)} kr</b></div>`).join('');
   const prisKalla = [r.hela ? 'Tibbers faktiska kostnad för klara dagar' : '', r.spotDagar ? `spotpris + påslag för ${r.spotDagar === 2 ? 'idag och imorgon' : 'idag'}` : ''].filter(Boolean).join(' och ');
-  $('mNote').textContent = `${prisVy === 'total' ? 'Allt inräknat, inkl. moms – Tibber och E.ON tillsammans.' : 'Det Tibber fakturerar (inkl. moms). E.ON:s nätfaktura med energiskatt tillkommer – växla till Totalpris för hela räkningen.'} Bara den här månaden räknas. Elpriset bygger på ${prisKalla}; resten av månaden antas kosta samma snittpris.`;
+  $('mNote').textContent = `Allt inräknat, inkl. moms – Tibber och E.ON tillsammans. Bara den här månaden räknas. Elpriset bygger på ${prisKalla}; resten av månaden antas kosta samma snittpris.`;
 }
 function renderCosts(c) {
   const k = {...(defaults.kostnad || {}), ...(c.kostnad || {})};
