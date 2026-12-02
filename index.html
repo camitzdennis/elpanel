@@ -34,7 +34,8 @@ h2{font-size:20px;margin:0 0 12px;font-weight:800}
 .btn.primary{background:var(--neonCyan);border-color:transparent;color:#00181B}
 .btn:disabled{opacity:.5;cursor:default}
 button:focus-visible,input:focus-visible{outline:3px solid var(--cold);outline-offset:2px}
-.fig{position:relative;height:280px;touch-action:pan-y}
+.fig{position:relative;height:280px}
+.fig svg{touch-action:pan-y}
 .fig svg{cursor:crosshair}
 .tip{position:absolute;top:8px;z-index:2;pointer-events:none;min-width:190px;max-width:240px;background:#0E141B;border:1px solid var(--line);border-radius:12px;padding:10px 12px;font-size:13px;line-height:1.45;color:var(--mute)}
 .tip b{color:var(--ink)}
@@ -474,7 +475,28 @@ function indexFran(e) {
 }
 $('chart').addEventListener('pointermove', e => { if (e.pointerType === 'mouse') { const i = indexFran(e); if (i !== chartSel) visaTimme(i); } });
 $('chart').addEventListener('pointerleave', e => { if (e.pointerType === 'mouse') visaTimme(null); });
-$('chart').addEventListener('click', e => { e.stopPropagation(); const i = indexFran(e); visaTimme(i === chartSel && e.pointerType !== 'mouse' ? null : i); });
+$('chart').addEventListener('click', e => { e.stopPropagation(); if (e.pointerType === 'mouse') visaTimme(indexFran(e)); });
+// Pekskärm: tryck och dra i sidled för att flytta mellan timmarna. Ett kort tryck på vald timme stänger rutan.
+let drag = null;
+$('chart').addEventListener('pointerdown', e => {
+  if (e.pointerType === 'mouse') return;
+  drag = {id: e.pointerId, x: e.clientX, fore: chartSel, flyttat: false};
+  try { $('chart').setPointerCapture(e.pointerId); } catch {}
+  visaTimme(indexFran(e));
+});
+$('chart').addEventListener('pointermove', e => {
+  if (!drag || e.pointerId !== drag.id) return;
+  if (Math.abs(e.clientX - drag.x) > 6) drag.flyttat = true;
+  const i = indexFran(e);
+  if (i != null && i !== chartSel) visaTimme(i);
+});
+const slapp = e => {
+  if (!drag || e.pointerId !== drag.id) return;
+  if (!drag.flyttat && drag.fore != null && drag.fore === chartSel) visaTimme(null);
+  drag = null;
+};
+$('chart').addEventListener('pointerup', slapp);
+$('chart').addEventListener('pointercancel', e => { drag = null; });
 document.addEventListener('click', e => { if (chartSel != null && !e.target.closest('#chartBox')) visaTimme(null); });
 
 function stepper(id, value, unit) {
