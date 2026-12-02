@@ -15,7 +15,7 @@
    LAYOUT: status + graf överst, enheter, inställningar, körningar */
 :root{color-scheme:dark;
 --bg:#0B0F14;--card:#121821;--card2:#171F2A;--ink:#E9EEF4;--mute:#8592A3;--line:#222C38;
---hot:#FF7A3D;--hot2:#FFB26B;--cold:#5B9BFF;--cold2:#9CC3FF;--norm:#2B3644;--soft:#1C2531;--ok:#46C57A;--bad:#FF5D5D}
+--hot:#FF7A3D;--hot2:#FFB26B;--cold:#5B9BFF;--cold2:#9CC3FF;--norm:#2B3644;--soft:#1C2531;--ok:#46C57A;--car:#3FD5C0;--bad:#FF5D5D}
 *{box-sizing:border-box;min-width:0}
 body{margin:0;background:radial-gradient(1200px 600px at 80% -10%,rgba(255,122,61,.10),transparent 60%),radial-gradient(900px 500px at -10% 10%,rgba(91,155,255,.08),transparent 60%),var(--bg);background-attachment:fixed;color:var(--ink);font:16px/1.5 Figtree,system-ui,sans-serif;overflow-x:clip}
 .wrap{max-width:1100px;margin:0 auto;padding:clamp(16px,3vw,36px) max(4vw,16px) 60px}
@@ -118,6 +118,7 @@ button:focus-visible,input:focus-visible{outline:3px solid var(--cold);outline-o
       <span><i style="background:linear-gradient(var(--hot2),var(--hot))"></i>Höj (billigt)</span>
       <span><i style="background:#3A4757"></i>Normal</span>
       <span><i style="background:linear-gradient(var(--cold2),var(--cold))"></i>Sänk (dyrt)</span>
+      <span id="legendCar" class="hide"><i style="background:var(--car);height:2px;width:14px;vertical-align:3px"></i>Elbil (kWh)</span>
       <span id="legendKwh" class="hide"><i style="background:var(--ink);height:2px;width:14px;vertical-align:3px"></i>Förbrukning (kWh)</span>
       <span id="chartNote"></span>
     </div>
@@ -126,7 +127,7 @@ button:focus-visible,input:focus-visible{outline:3px solid var(--cold);outline-o
   <section class="card hide" id="forbrukningCard">
     <h2>Förbrukning hela huset</h2>
     <div class="kpis" id="kpis"></div>
-    <p class="mute" style="margin:10px 0 0">Från Tibber. Timdata kan komma med några timmars fördröjning.</p>
+    <p class="mute" style="margin:10px 0 0">Från Tibber och Easee. Timdata kan komma med några timmars fördröjning.</p>
   </section>
 
   <section class="card">
@@ -216,9 +217,10 @@ function render() {
   const imorgon = addDay(now.date, 1), igar = addDay(now.date, -1);
   const dagar = priser[imorgon] ? [[now.date, 'Idag'], [imorgon, 'Imorgon']] : [[igar, 'Igår'], [now.date, 'Idag']];
   const forb = state.forbrukning || {};
-  const kwhAt = (d, h) => ((forb[d] || []).find(r => r[0] === h) || [])[1];
-  const p = dagar.flatMap(([d, namn]) => plan(priser[d] || [], c).map((x, i) => ({...x, d, start: i === 0 ? namn : null, kwh: kwhAt(d, x.h)})));
-  renderForbrukning(now, priser, forb);
+  const ladd = state.laddning || {};
+  const kwhAt = (src, d, h) => ((src[d] || []).find(r => r[0] === h) || [])[1];
+  const p = dagar.flatMap(([d, namn]) => plan(priser[d] || [], c).map((x, i) => ({...x, d, start: i === 0 ? namn : null, kwh: kwhAt(forb, d, x.h), bil: kwhAt(ladd, d, x.h)})));
+  renderForbrukning(now, priser, forb, ladd);
   const cur = plan(priser[now.date] || [], c).find(x => x.h === now.hour);
   const mode = c.pausad ? 'paus' : (cur?.mode || 'normal');
 
@@ -240,14 +242,15 @@ function render() {
 }
 
 let chartData = {p: [], now: null};
-function renderForbrukning(now, priser, forb) {
+function renderForbrukning(now, priser, forb, ladd) {
   const dagar = [[addDay(now.date, -1), 'Igår'], [now.date, 'Idag hittills']];
-  const har = dagar.some(([d]) => (forb[d] || []).length);
+  const har = dagar.some(([d]) => (forb[d] || []).length || (ladd[d] || []).length);
   $('forbrukningCard').classList.toggle('hide', !har);
   if (!har) return;
   $('kpis').innerHTML = dagar.map(([d, namn]) => {
     const rader = forb[d] || [];
-    if (!rader.length) return `<div class="kpi"><div class="mute">${namn}</div><div class="mute" style="margin-top:8px">Ingen data än</div></div>`;
+    const bilKwh = (ladd[d] || []).reduce((a, r) => a + r[1], 0);
+    if (!rader.length) return `<div class="kpi"><div class="mute">${namn}</div><div class="mute" style="margin-top:8px">Ingen husdata än${bilKwh > 0.05 ? ` · elbil ${fmt(bilKwh)} kWh` : ''}</div></div>`;
     const kwh = rader.reduce((a, r) => a + r[1], 0), kr = rader.reduce((a, r) => a + (r[2] || 0), 0);
     const spot = Object.fromEntries(priser[d] || []);
     const medRader = rader.filter(r => spot[r[0]] != null);
@@ -261,7 +264,8 @@ function renderForbrukning(now, priser, forb) {
     return `<div class="kpi"><div class="mute">${namn}</div><div class="row">
       <span><span class="v">${fmt(kwh)}</span><span class="u">kWh</span></span>
       <span><span class="v">${fmt(kr)}</span><span class="u">kr</span></span>
-      <span><span class="v">${fmt(kr / kwh * 100)}</span><span class="u">öre/kWh</span></span></div>${jmf}</div>`;
+      <span><span class="v">${fmt(kr / kwh * 100)}</span><span class="u">öre/kWh</span></span></div>${jmf}
+      ${(ladd[d] || []).length ? `<div class="save"><span style="color:var(--car)">●</span> Varav elbil ${fmt(bilKwh)} kWh (${fmt(bilKwh / kwh * 100)} %)</div>` : ''}</div>`;
   }).join('');
 }
 function drawChart() {
@@ -286,12 +290,19 @@ function drawChart() {
     if (x.h % (small ? 12 : 6) === 0) g += `<text x="${L + i * bw + bw / 2}" y="${H - 6}" text-anchor="middle" font-size="11" fill="var(--mute)">${String(x.h).padStart(2, '0')}</text>`;
   });
   const kw = p.map((x, i) => [i, x.kwh]).filter(([, k]) => typeof k === 'number');
+  const bil = p.map((x, i) => [i, x.bil]).filter(([, k]) => typeof k === 'number');
   $('legendKwh').classList.toggle('hide', !kw.length);
-  if (kw.length) {
-    const kmax = Math.max(...kw.map(([, k]) => k), 1) * 1.15, ky = k => T + (H - T - B) * (1 - k / kmax);
-    const pts = kw.map(([i, k]) => `${L + i * bw + bw / 2},${ky(k)}`);
-    g += `<polyline points="${pts.join(' ')}" fill="none" stroke="var(--ink)" stroke-width="1.75" stroke-linejoin="round" opacity=".85"/>`;
-    g += kw.map(([i, k]) => `<circle cx="${L + i * bw + bw / 2}" cy="${ky(k)}" r="${small ? 1.6 : 2.4}" fill="var(--ink)"><title>${fmt(k)} kWh</title></circle>`).join('');
+  $('legendCar').classList.toggle('hide', !bil.some(([, k]) => k > 0.05));
+  if (kw.length || bil.length) {
+    const kmax = Math.max(...kw.map(([, k]) => k), ...bil.map(([, k]) => k), 1) * 1.15, ky = k => T + (H - T - B) * (1 - k / kmax);
+    const linje = (data, farg, bredd, etikett) => {
+      if (!data.length) return '';
+      const pts = data.map(([i, k]) => `${L + i * bw + bw / 2},${ky(k)}`);
+      return `<polyline points="${pts.join(' ')}" fill="none" stroke="${farg}" stroke-width="${bredd}" stroke-linejoin="round" opacity=".9"/>` +
+        data.filter(([, k]) => k > 0.05).map(([i, k]) => `<circle cx="${L + i * bw + bw / 2}" cy="${ky(k)}" r="${small ? 1.6 : 2.4}" fill="${farg}"><title>${etikett}: ${fmt(k)} kWh</title></circle>`).join('');
+    };
+    if (bil.some(([, k]) => k > 0.05)) g += linje(bil, 'var(--car)', 1.75, 'Elbil');
+    g += linje(kw, 'var(--ink)', 1.75, 'Hela huset');
     g += `<text x="${W}" y="11" text-anchor="end" font-size="11" fill="var(--mute)">max ${fmt(kmax / 1.15)} kWh</text>`;
   }
   const ni = p.findIndex(arNu);
