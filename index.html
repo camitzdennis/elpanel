@@ -28,7 +28,8 @@ h2{font-size:20px;margin:0 0 12px;font-weight:800}
 .card{background:linear-gradient(180deg,var(--card2),var(--card));border:1px solid var(--line);border-radius:18px;padding:clamp(16px,2.4vw,24px);margin-bottom:18px}
 .now{display:grid;grid-template-columns:auto 1fr;gap:6px 28px;align-items:end;margin-bottom:12px}
 .big{font-size:clamp(40px,7vw,64px);font-weight:800;line-height:1;letter-spacing:-.02em}
-.tabs{display:flex;gap:6px;margin-left:auto}
+.tabs{display:flex;gap:6px}
+.now .row{gap:10px;justify-content:flex-end}
 .tabs button,.btn{font:inherit;font-weight:600;font-size:15px;border:1px solid var(--line);background:var(--card);color:var(--ink);border-radius:10px;padding:0 14px;min-height:44px;cursor:pointer}
 .tabs button[aria-pressed=true]{background:var(--soft);color:var(--ink);border-color:var(--neonCyan);box-shadow:0 0 0 1px var(--neonCyan) inset}
 .btn.primary{background:var(--neonCyan);border-color:transparent;color:#00181B}
@@ -115,7 +116,7 @@ h3{font-size:16px;margin:22px 0 6px}
 .login input{width:100%;font:inherit;font-size:16px;padding:12px;border:1px solid var(--line);border-radius:10px;background:var(--card);color:var(--ink);margin:6px 0 14px}
 .msg{min-height:1.5em;font-weight:600}
 .hide{display:none!important}
-@media(max-width:600px){.now{grid-template-columns:1fr}.tabs{margin-left:0}.fig{height:220px}}
+@media(max-width:600px){.now{grid-template-columns:1fr}.now .row{justify-content:flex-start}.tabs{margin-left:0}.fig{height:220px}}
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
 </style>
 </head>
@@ -158,6 +159,10 @@ h3{font-size:16px;margin:22px 0 6px}
         <div class="tabs" role="group" aria-label="Prisvisning">
           <button type="button" id="vySpot" aria-pressed="true">Elpris (Tibber)</button>
           <button type="button" id="vyTotal" aria-pressed="false">Totalpris</button>
+        </div>
+        <div class="tabs" role="group" aria-label="Period i grafen">
+          <button type="button" id="spannIdag" aria-pressed="false">Idag</button>
+          <button type="button" id="spannTva" aria-pressed="true">Två dygn</button>
         </div>
       </div>
     </div>
@@ -237,6 +242,7 @@ let repo = store.get('elpanel.repo') || 'camitzdennis/daikin-elpris';
 let token = store.get('elpanel.token');
 let defaults = {}, saved = {}, draft = {}, state = {};
 let prisVy = store.get('elpanel.prisvy') === 'total' ? 'total' : 'spot';
+let spann = store.get('elpanel.spann') === 'idag' ? 'idag' : 'tva';
 /* Totalpris per kWh inkl. moms: (spot + Tibbers påslag) × 1,25 + överföring + energiskatt. */
 function totalOre(spot, c) {
   const k = {...(defaults.kostnad || {}), ...((c || cfg()).kostnad || {})};
@@ -300,7 +306,8 @@ const addDay = (d, n) => { const t = new Date(d + 'T12:00:00Z'); t.setUTCDate(t.
 function render() {
   const c = cfg(), now = stockholm(), priser = state.priser || {};
   const imorgon = addDay(now.date, 1), igar = addDay(now.date, -1);
-  const dagar = priser[imorgon] ? [[now.date, 'Idag'], [imorgon, 'Imorgon']] : [[igar, 'Igår'], [now.date, 'Idag']];
+  const dagar = spann === 'idag' ? [[now.date, 'Idag']] : priser[imorgon] ? [[now.date, 'Idag'], [imorgon, 'Imorgon']] : [[igar, 'Igår'], [now.date, 'Idag']];
+  $('spannIdag').setAttribute('aria-pressed', String(spann === 'idag')); $('spannTva').setAttribute('aria-pressed', String(spann === 'tva'));
   const forb = state.forbrukning || {};
   const ladd = state.laddning || {};
   const kwhAt = (src, d, h) => ((src[d] || []).find(r => r[0] === h) || [])[1];
@@ -318,7 +325,7 @@ function render() {
   $('nowPrice').textContent = cur ? `${fmt(visatPris(cur.ore, c))} öre/kWh kl ${String(now.hour).padStart(2, '0')} ${prisVy === 'total' ? '(allt inräknat)' : '(elpris, Tibber)'}` : '';
   $('vySpot').setAttribute('aria-pressed', String(prisVy === 'spot')); $('vyTotal').setAttribute('aria-pressed', String(prisVy === 'total'));
   $('lastRun').textContent = state.kord ? `Senaste körning ${new Date(state.kord).toLocaleString('sv-SE', {dateStyle: 'short', timeStyle: 'short'})}` + (state.anrop_kvar ? ` · ${state.anrop_kvar} Daikin-anrop kvar idag` : '') : 'Ingen körning ännu';
-  $('chartNote').textContent = !p.length ? 'Inga priser sparade ännu – kommer vid nästa körning.' : priser[imorgon] ? '' : 'Morgondagens priser kommer efter ca 13:00.';
+  $('chartNote').textContent = !p.length ? 'Inga priser sparade ännu – kommer vid nästa körning.' : (priser[imorgon] || spann === 'idag') ? '' : 'Morgondagens priser kommer efter ca 13:00.';
   chartData = {p, now, paslag: ({...(defaults.kostnad || {}), ...(c.kostnad || {})}).tibber_paslag_ore ?? 12.5};
   drawChart();
   renderDevices(c, mode);
@@ -461,7 +468,8 @@ function drawChart() {
     const top = y(Math.max(val(x), 0)), h = Math.max(1, y(Math.min(val(x), 0)) - top);
     g += `<rect x="${L + i * bw + 1}" y="${top}" width="${Math.max(1, bw - 2)}" height="${h}" rx="3" fill="${col}" opacity="${fore(x) ? .5 : 1}"></rect>`;
     if (x.start) g += `${i ? `<line x1="${L + i * bw}" x2="${L + i * bw}" y1="${T - 14}" y2="${H - B}" stroke="var(--mute)" opacity=".5"/>` : ''}<text x="${L + i * bw + 4}" y="${T - 18}" font-size="12" font-weight="700" fill="var(--ink)">${x.start}</text>`;
-    if (x.h % (small ? 12 : 6) === 0) g += `<text x="${L + i * bw + bw / 2}" y="${H - 6}" text-anchor="middle" font-size="11" fill="var(--mute)">${String(x.h).padStart(2, '0')}</text>`;
+    const steg = p.length <= 25 ? (small ? 6 : 3) : (small ? 12 : 6);
+    if (x.h % steg === 0) g += `<text x="${L + i * bw + bw / 2}" y="${H - 6}" text-anchor="middle" font-size="11" fill="var(--mute)">${String(x.h).padStart(2, '0')}</text>`;
   });
   const kw = p.map((x, i) => [i, x.kwh]).filter(([, k]) => typeof k === 'number');
   const bil = p.map((x, i) => [i, x.bil]).filter(([, k]) => typeof k === 'number');
@@ -674,6 +682,9 @@ $('reset').onclick = () => { draft = JSON.parse(JSON.stringify(saved)); render()
 $('reload').onclick = () => load();
 const satVy = v => { prisVy = v; store.set('elpanel.prisvy', v); render(); if (chartSel != null) visaTimme(chartSel); };
 $('vySpot').onclick = () => satVy('spot');
+const satSpann = v => { spann = v; store.set('elpanel.spann', v); chartSel = null; $('tip').classList.add('hide'); render(); };
+$('spannIdag').onclick = () => satSpann('idag');
+$('spannTva').onclick = () => satSpann('tva');
 $('vyTotal').onclick = () => satVy('total');
 $('logout').onclick = () => { store.del('elpanel.token'); token = null; show(false); };
 
