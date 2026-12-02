@@ -104,10 +104,6 @@ button:focus-visible,input:focus-visible{outline:3px solid var(--cold);outline-o
       </div>
       <div class="row">
         <div class="mute" id="nowPrice"></div>
-        <div class="tabs" role="group" aria-label="Dag">
-          <button type="button" id="tabToday" aria-pressed="true">Idag</button>
-          <button type="button" id="tabTomorrow" aria-pressed="false">Imorgon</button>
-        </div>
       </div>
     </div>
     <div class="fig" id="chartBox"><svg id="chart" role="img" aria-label="Elpris per timme och läge"></svg></div>
@@ -158,7 +154,7 @@ const MODES = {hoj: 'Höj', normal: 'Normal', sank: 'Sänk', paus: 'Pausad'};
 
 let repo = store.get('elpanel.repo') || 'camitzdennis/daikin-elpris';
 let token = store.get('elpanel.token');
-let defaults = {}, saved = {}, draft = {}, state = {}, day = 'today';
+let defaults = {}, saved = {}, draft = {}, state = {};
 
 /* ---------- GitHub ---------- */
 async function gh(path, opts = {}) {
@@ -203,8 +199,9 @@ const addDay = (d, n) => { const t = new Date(d + 'T12:00:00Z'); t.setUTCDate(t.
 /* ---------- Rendering ---------- */
 function render() {
   const c = cfg(), now = stockholm(), priser = state.priser || {};
-  const key = day === 'today' ? now.date : addDay(now.date, 1);
-  const p = plan(priser[key] || [], c);
+  const imorgon = addDay(now.date, 1), igar = addDay(now.date, -1);
+  const dagar = priser[imorgon] ? [[now.date, 'Idag'], [imorgon, 'Imorgon']] : [[igar, 'Igår'], [now.date, 'Idag']];
+  const p = dagar.flatMap(([d, namn]) => plan(priser[d] || [], c).map((x, i) => ({...x, d, start: i === 0 ? namn : null})));
   const cur = plan(priser[now.date] || [], c).find(x => x.h === now.hour);
   const mode = c.pausad ? 'paus' : (cur?.mode || 'normal');
 
@@ -214,9 +211,8 @@ function render() {
   $('nowMode').style.color = mode === 'hoj' ? 'var(--hot)' : mode === 'sank' ? 'var(--cold2)' : 'var(--ink)';
   $('nowPrice').textContent = cur ? `${fmt(cur.ore)} öre/kWh kl ${String(now.hour).padStart(2, '0')}` : '';
   $('lastRun').textContent = state.kord ? `Senaste körning ${new Date(state.kord).toLocaleString('sv-SE', {dateStyle: 'short', timeStyle: 'short'})}` + (state.anrop_kvar ? ` · ${state.anrop_kvar} Daikin-anrop kvar idag` : '') : 'Ingen körning ännu';
-  $('tabTomorrow').disabled = !priser[addDay(now.date, 1)];
-  $('chartNote').textContent = p.length ? '' : day === 'today' ? 'Inga priser sparade ännu – kommer vid nästa körning.' : 'Morgondagens priser kommer efter ca 13:00.';
-  chartData = {p, nowHour: day === 'today' ? now.hour : null};
+  $('chartNote').textContent = !p.length ? 'Inga priser sparade ännu – kommer vid nästa körning.' : priser[imorgon] ? '' : 'Morgondagens priser kommer efter ca 13:00.';
+  chartData = {p, now};
   drawChart();
   renderDevices(c, mode);
   renderSettings(c);
@@ -226,11 +222,12 @@ function render() {
   $('saveApply').textContent = dirty ? 'Spara och verkställ nu' : 'Verkställ nu';
 }
 
-let chartData = {p: [], nowHour: null};
+let chartData = {p: [], now: null};
 function drawChart() {
-  const s = $('chart'), W = s.clientWidth, H = s.clientHeight, {p, nowHour} = chartData;
+  const s = $('chart'), W = s.clientWidth, H = s.clientHeight, {p, now} = chartData;
+  const fore = x => x.d < now.date || (x.d === now.date && x.h < now.hour), arNu = x => x.d === now.date && x.h === now.hour;
   if (!W || !p.length) { s.innerHTML = ''; return; }
-  const L = 38, B = 24, T = 18, max = Math.max(...p.map(x => x.ore), 10) * 1.08, min = Math.min(0, ...p.map(x => x.ore));
+  const L = 38, B = 24, T = 30, max = Math.max(...p.map(x => x.ore), 10) * 1.08, min = Math.min(0, ...p.map(x => x.ore));
   const bw = (W - L) / p.length, y = v => T + (H - T - B) * (1 - (v - min) / (max - min));
   const step = max > 300 ? 100 : max > 120 ? 50 : 20, small = W < 520;
   let g = `<defs>
@@ -243,11 +240,12 @@ function drawChart() {
   p.forEach((x, i) => {
     const col = x.mode === 'hoj' ? 'url(#gHot)' : x.mode === 'sank' ? 'url(#gCold)' : 'url(#gNorm)';
     const top = y(Math.max(x.ore, 0)), h = Math.max(1, y(Math.min(x.ore, 0)) - top);
-    g += `<rect x="${L + i * bw + 1}" y="${top}" width="${Math.max(1, bw - 2)}" height="${h}" rx="3" fill="${col}" opacity="${nowHour !== null && x.h < nowHour ? .5 : 1}"${x.h === nowHour ? ' filter="url(#glow)"' : ''}><title>${String(x.h).padStart(2, '0')}–${String((x.h + 1) % 24).padStart(2, '0')}: ${fmt(x.ore)} öre · ${MODES[x.mode]}</title></rect>`;
-    if (x.h % (small ? 6 : 3) === 0) g += `<text x="${L + i * bw + bw / 2}" y="${H - 6}" text-anchor="middle" font-size="11" fill="var(--mute)">${String(x.h).padStart(2, '0')}</text>`;
+    g += `<rect x="${L + i * bw + 1}" y="${top}" width="${Math.max(1, bw - 2)}" height="${h}" rx="3" fill="${col}" opacity="${fore(x) ? .5 : 1}"${arNu(x) ? ' filter="url(#glow)"' : ''}><title>${x.d.slice(5)} ${String(x.h).padStart(2, '0')}–${String((x.h + 1) % 24).padStart(2, '0')}: ${fmt(x.ore)} öre · ${MODES[x.mode]}</title></rect>`;
+    if (x.start) g += `${i ? `<line x1="${L + i * bw}" x2="${L + i * bw}" y1="${T - 14}" y2="${H - B}" stroke="var(--mute)" opacity=".5"/>` : ''}<text x="${L + i * bw + 4}" y="${T - 18}" font-size="12" font-weight="700" fill="var(--ink)">${x.start}</text>`;
+    if (x.h % (small ? 12 : 6) === 0) g += `<text x="${L + i * bw + bw / 2}" y="${H - 6}" text-anchor="middle" font-size="11" fill="var(--mute)">${String(x.h).padStart(2, '0')}</text>`;
   });
-  const ni = p.findIndex(x => x.h === nowHour);
-  if (ni >= 0) { const nx = L + ni * bw + bw / 2; g += `<line x1="${nx}" x2="${nx}" y1="${T - 6}" y2="${H - B}" stroke="var(--hot2)" stroke-dasharray="3 4" opacity=".8"/><text x="${nx}" y="${T - 8}" text-anchor="middle" font-size="11" font-weight="700" fill="var(--ink)">nu</text>`; }
+  const ni = p.findIndex(arNu);
+  if (ni >= 0) { const nx = L + ni * bw + bw / 2; g += `<line x1="${nx}" x2="${nx}" y1="${T - 4}" y2="${H - B}" stroke="var(--hot2)" stroke-dasharray="3 4" opacity=".8"/><text x="${nx}" y="${T - 6}" text-anchor="middle" font-size="11" font-weight="700" fill="var(--ink)">nu</text>`; }
   s.innerHTML = g;
 }
 const chartObs = new ResizeObserver(drawChart); chartObs.observe($('chart'));
@@ -328,8 +326,6 @@ async function save(apply) {
 $('save').onclick = () => save(false);
 $('saveApply').onclick = () => save(true);
 $('reset').onclick = () => { draft = JSON.parse(JSON.stringify(saved)); render(); };
-$('tabToday').onclick = () => { day = 'today'; $('tabToday').setAttribute('aria-pressed', 'true'); $('tabTomorrow').setAttribute('aria-pressed', 'false'); render(); };
-$('tabTomorrow').onclick = () => { day = 'tomorrow'; $('tabTomorrow').setAttribute('aria-pressed', 'true'); $('tabToday').setAttribute('aria-pressed', 'false'); render(); };
 $('reload').onclick = () => load();
 $('logout').onclick = () => { store.del('elpanel.token'); token = null; show(false); };
 
@@ -338,7 +334,7 @@ $('logout').onclick = () => { store.del('elpanel.token'); token = null; show(fal
 async function fyllPriser() {
   const priser = (state.priser && !state.priser.datum) ? {...state.priser} : {};
   const now = stockholm(), area = (defaults.elomrade || 'SE4');
-  for (const d of [now.date, addDay(now.date, 1)]) {
+  for (const d of [addDay(now.date, -1), now.date, addDay(now.date, 1)]) {
     if (priser[d]) continue;
     try {
       const [y, m, dd] = d.split('-');
