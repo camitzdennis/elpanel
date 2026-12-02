@@ -34,7 +34,13 @@ h2{font-size:20px;margin:0 0 12px;font-weight:800}
 .btn.primary{background:var(--neonCyan);border-color:transparent;color:#00181B}
 .btn:disabled{opacity:.5;cursor:default}
 button:focus-visible,input:focus-visible{outline:3px solid var(--cold);outline-offset:2px}
-.fig{position:relative;height:280px}.fig>svg{position:absolute;inset:0;width:100%;height:100%}
+.fig{position:relative;height:280px;touch-action:pan-y}
+.fig svg{cursor:crosshair}
+.tip{position:absolute;top:8px;z-index:2;pointer-events:none;min-width:190px;max-width:240px;background:#0E141B;border:1px solid var(--line);border-radius:12px;padding:10px 12px;font-size:13px;line-height:1.45;color:var(--mute)}
+.tip b{color:var(--ink)}
+.tip .t{font-weight:800;color:var(--ink);font-size:14px;margin-bottom:4px}
+.tip .r{display:flex;justify-content:space-between;gap:12px}
+.tip .r span:last-child{color:var(--ink);font-weight:700;white-space:nowrap}.fig>svg{position:absolute;inset:0;width:100%;height:100%}
 .legend{display:flex;flex-wrap:wrap;gap:6px 18px;font-size:14px;color:var(--mute);margin-top:8px}
 .legend i{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:6px;vertical-align:-1px}
 .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(270px,1fr));gap:14px}
@@ -148,7 +154,7 @@ h3{font-size:16px;margin:22px 0 6px}
         <div class="mute" id="nowPrice"></div>
       </div>
     </div>
-    <div class="fig" id="chartBox"><svg id="chart" role="img" aria-label="Elpris per timme och läge"></svg></div>
+    <div class="fig" id="chartBox"><svg id="chart" role="img" aria-label="Elpris per timme och läge"></svg><div class="tip hide" id="tip" role="status"></div></div>
     <div class="legend">
       <span><i style="background:var(--neonHot)"></i>Höj (billigt)</span>
       <span><i style="background:#3A4757"></i>Normal</span>
@@ -270,7 +276,8 @@ function render() {
   const forb = state.forbrukning || {};
   const ladd = state.laddning || {};
   const kwhAt = (src, d, h) => ((src[d] || []).find(r => r[0] === h) || [])[1];
-  const p = dagar.flatMap(([d, namn]) => plan(priser[d] || [], c).map((x, i) => ({...x, d, start: i === 0 ? namn : null, kwh: kwhAt(forb, d, x.h), bil: kwhAt(ladd, d, x.h)})));
+  const krAt = (d, h) => ((forb[d] || []).find(r => r[0] === h) || [])[2];
+  const p = dagar.flatMap(([d, namn]) => plan(priser[d] || [], c).map((x, i) => ({...x, d, start: i === 0 ? namn : null, kwh: kwhAt(forb, d, x.h), bil: kwhAt(ladd, d, x.h), kr: krAt(d, x.h)})));
   renderForbrukning(now, priser, forb, ladd);
   renderManad(c, now, forb);
   const cur = plan(priser[now.date] || [], c).find(x => x.h === now.hour);
@@ -283,7 +290,7 @@ function render() {
   $('nowPrice').textContent = cur ? `${fmt(cur.ore)} öre/kWh kl ${String(now.hour).padStart(2, '0')}` : '';
   $('lastRun').textContent = state.kord ? `Senaste körning ${new Date(state.kord).toLocaleString('sv-SE', {dateStyle: 'short', timeStyle: 'short'})}` + (state.anrop_kvar ? ` · ${state.anrop_kvar} Daikin-anrop kvar idag` : '') : 'Ingen körning ännu';
   $('chartNote').textContent = !p.length ? 'Inga priser sparade ännu – kommer vid nästa körning.' : priser[imorgon] ? '' : 'Morgondagens priser kommer efter ca 13:00.';
-  chartData = {p, now};
+  chartData = {p, now, paslag: ({...(defaults.kostnad || {}), ...(c.kostnad || {})}).tibber_paslag_ore ?? 12.5};
   drawChart();
   renderDevices(c, mode);
   renderSettings(c);
@@ -294,7 +301,7 @@ function render() {
   $('saveApply').textContent = dirty ? 'Spara och verkställ nu' : 'Verkställ nu';
 }
 
-let chartData = {p: [], now: null};
+let chartData = {p: [], now: null}, chartSel = null, chartGeo = null;
 const KOSTNADSFALT = [
   ['nat_fast_kr_ar', 'Elnät, fast avgift', 'kr/år'],
   ['nat_overforing_ore', 'Elnät, överföring', 'öre/kWh'],
@@ -408,7 +415,7 @@ function drawChart() {
   p.forEach((x, i) => {
     const col = x.mode === 'hoj' ? 'url(#gHot)' : x.mode === 'sank' ? 'url(#gCold)' : 'url(#gNorm)';
     const top = y(Math.max(x.ore, 0)), h = Math.max(1, y(Math.min(x.ore, 0)) - top);
-    g += `<rect x="${L + i * bw + 1}" y="${top}" width="${Math.max(1, bw - 2)}" height="${h}" rx="3" fill="${col}" opacity="${fore(x) ? .5 : 1}"><title>${x.d.slice(5)} ${String(x.h).padStart(2, '0')}–${String((x.h + 1) % 24).padStart(2, '0')}: ${fmt(x.ore)} öre · ${MODES[x.mode]}</title></rect>`;
+    g += `<rect x="${L + i * bw + 1}" y="${top}" width="${Math.max(1, bw - 2)}" height="${h}" rx="3" fill="${col}" opacity="${fore(x) ? .5 : 1}"></rect>`;
     if (x.start) g += `${i ? `<line x1="${L + i * bw}" x2="${L + i * bw}" y1="${T - 14}" y2="${H - B}" stroke="var(--mute)" opacity=".5"/>` : ''}<text x="${L + i * bw + 4}" y="${T - 18}" font-size="12" font-weight="700" fill="var(--ink)">${x.start}</text>`;
     if (x.h % (small ? 12 : 6) === 0) g += `<text x="${L + i * bw + bw / 2}" y="${H - 6}" text-anchor="middle" font-size="11" fill="var(--mute)">${String(x.h).padStart(2, '0')}</text>`;
   });
@@ -428,11 +435,47 @@ function drawChart() {
     g += linje(kw, 'var(--ink)', 1.75, 'Hela huset');
     g += `<text x="${W}" y="11" text-anchor="end" font-size="11" fill="var(--mute)">max ${fmt(kmax / 1.15)} kWh</text>`;
   }
+  if (chartSel != null && p[chartSel]) g += `<rect x="${L + chartSel * bw}" y="${T - 4}" width="${bw}" height="${H - B - T + 4}" fill="var(--ink)" opacity=".08" rx="3"/>`;
+  chartGeo = {L, bw, W};
   const ni = p.findIndex(arNu);
   if (ni >= 0) { const nx = L + ni * bw + bw / 2; g += `<line x1="${nx}" x2="${nx}" y1="${T - 4}" y2="${H - B}" stroke="var(--hot2)" stroke-dasharray="3 4" opacity=".8"/><text x="${nx}" y="${T - 6}" text-anchor="middle" font-size="11" font-weight="700" fill="var(--ink)">nu</text>`; }
   s.innerHTML = g;
 }
 const chartObs = new ResizeObserver(drawChart); chartObs.observe($('chart'));
+function visaTimme(i) {
+  const x = chartData.p[i], tip = $('tip');
+  if (!x || !chartGeo) { chartSel = null; tip.classList.add('hide'); drawChart(); return; }
+  chartSel = i; drawChart();
+  const tim = `${String(x.h).padStart(2, '0')}–${String((x.h + 1) % 24).padStart(2, '0')}`;
+  const dag = x.d === chartData.now.date ? 'Idag' : x.d < chartData.now.date ? 'Igår' : 'Imorgon';
+  const prisInkl = (x.ore + chartData.paslag / 1.25) * 1.25;  // spot + Tibbers påslag, inkl. moms
+  const rad = (a, b) => `<div class="r"><span>${a}</span><span>${b}</span></div>`;
+  let h = `<div class="t">${dag} ${tim}</div>`;
+  h += rad('Spotpris', `${fmt(x.ore)} öre`) + rad('Läge', MODES[x.mode]);
+  if (typeof x.kwh === 'number') {
+    h += rad('Hela huset', `${fmt(x.kwh)} kWh`);
+    if (typeof x.bil === 'number' && x.bil > 0.05) h += rad('varav elbil', `${fmt(x.bil)} kWh`);
+    const elkr = typeof x.kr === 'number' ? x.kr : x.kwh * prisInkl / 100;
+    h += rad('Elkostnad', `${fmt(elkr)} kr`);
+    h += rad('inkl. nät + skatt', `${fmt(elkr + x.kwh * (((cfg().kostnad || {}).nat_overforing_ore ?? (defaults.kostnad || {}).nat_overforing_ore ?? 0) + ((cfg().kostnad || {}).energiskatt_ore ?? (defaults.kostnad || {}).energiskatt_ore ?? 0)) / 100)} kr`);
+  } else if (typeof x.bil === 'number' && x.bil > 0.05) {
+    h += rad('Elbil', `${fmt(x.bil)} kWh`);
+  } else {
+    h += `<div style="margin-top:4px">${x.d > chartData.now.date || (x.d === chartData.now.date && x.h >= chartData.now.hour) ? 'Ingen förbrukning än' : 'Förbrukning saknas (Tibber släpar ibland)'}</div>`;
+  }
+  tip.innerHTML = h; tip.classList.remove('hide');
+  const cx = chartGeo.L + i * chartGeo.bw + chartGeo.bw / 2, tw = tip.offsetWidth;
+  tip.style.left = `${Math.max(0, Math.min(chartGeo.W - tw, cx > chartGeo.W / 2 ? cx - tw - 12 : cx + 12))}px`;
+}
+function indexFran(e) {
+  if (!chartGeo) return null;
+  const r = $('chart').getBoundingClientRect(), i = Math.floor((e.clientX - r.left - chartGeo.L) / chartGeo.bw);
+  return i >= 0 && i < chartData.p.length ? i : null;
+}
+$('chart').addEventListener('pointermove', e => { if (e.pointerType === 'mouse') { const i = indexFran(e); if (i !== chartSel) visaTimme(i); } });
+$('chart').addEventListener('pointerleave', e => { if (e.pointerType === 'mouse') visaTimme(null); });
+$('chart').addEventListener('click', e => { e.stopPropagation(); const i = indexFran(e); visaTimme(i === chartSel && e.pointerType !== 'mouse' ? null : i); });
+document.addEventListener('click', e => { if (chartSel != null && !e.target.closest('#chartBox')) visaTimme(null); });
 
 function stepper(id, value, unit) {
   return `<span class="step"><button type="button" data-step="${id}" data-d="-1" aria-label="Minska">−</button><output id="o-${id}">${fmt(value)}${unit}</output><button type="button" data-step="${id}" data-d="1" aria-label="Öka">+</button></span>`;
