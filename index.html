@@ -173,14 +173,14 @@ h3{font-size:16px;margin:22px 0 6px}
   <section class="card hide" id="forbrukningCard">
     <h2>Förbrukning hela huset</h2>
     <div class="kpis" id="kpis"></div>
-    <p class="mute" style="margin:10px 0 0">Från Tibber och Easee. Timdata kan komma med några timmars fördröjning.</p>
+    <p class="mute" style="margin:10px 0 0" id="forbNote">Från Tibber och Easee. Timdata kan komma med några timmars fördröjning.</p>
   </section>
 
   <section class="card hide" id="manadCard">
     <h2 id="manadRubrik">Månadens elkostnad</h2>
     <div class="mon">
       <div>
-        <div class="lab">Prognos hela månaden</div>
+        <div class="lab" id="mLab">Prognos hela månaden</div>
         <div class="mtot" id="mTotal">–</div>
         <div class="prog"><span id="mProg"></span></div>
         <div class="mute" id="mInfo"></div>
@@ -239,6 +239,19 @@ function totalOre(spot, c) {
   return (spot + (k.tibber_paslag_ore ?? 12.5) / 1.25) * 1.25 + (k.nat_overforing_ore ?? 0) + (k.energiskatt_ore ?? 0);
 }
 const visatPris = (spot, c) => prisVy === 'total' ? totalOre(spot, c) : spot;
+const kost = c => ({...(defaults.kostnad || {}), ...((c || cfg()).kostnad || {})});
+/* Kostnad för en mängd kWh i vald visning.
+   spot: kWh × spotpris (exkl. moms).  total: Tibbers faktiska kostnad (eller spot+påslag+moms) + överföring + skatt. */
+function kostnadKr(kwh, spotOre, tibberKr, c) {
+  const k = kost(c), paslagEx = (k.tibber_paslag_ore ?? 12.5) / 1.25;
+  if (prisVy === 'spot') {
+    if (spotOre != null) return kwh * spotOre / 100;
+    return tibberKr != null ? tibberKr / 1.25 - kwh * paslagEx / 100 : null;
+  }
+  const el = tibberKr != null ? tibberKr : spotOre != null ? kwh * (spotOre + paslagEx) * 1.25 / 100 : null;
+  return el == null ? null : el + kwh * ((k.nat_overforing_ore ?? 0) + (k.energiskatt_ore ?? 0)) / 100;
+}
+const vyText = () => prisVy === 'total' ? 'allt inräknat' : 'spot exkl. moms';
 
 /* ---------- GitHub ---------- */
 async function gh(path, opts = {}) {
@@ -364,9 +377,14 @@ function renderManad(c, now, forb) {
   const r = prognos(c, now, forb);
   $('manadCard').classList.toggle('hide', !r);
   if (!r) return;
-  const {k} = r;
-  const delar = [
-    ['El (Tibber)', r.el, 'var(--neonCyan)'],
+  const {k} = r, paslagEx = (k.tibber_paslag_ore ?? 12.5) / 1.25;
+  const spotKr = r.el / 1.25 - r.kwh * paslagEx / 100;
+  const delar = prisVy === 'spot' ? [
+    ['Spot (exkl. moms)', spotKr, 'var(--neonCyan)'],
+  ] : [
+    ['Spot', spotKr, 'var(--neonCyan)'],
+    ['Tibber, påslag', r.kwh * paslagEx / 100, '#2A9DB0'],
+    ['Moms på el', r.el - spotKr - r.kwh * paslagEx / 100, '#3C6E91'],
     ['Elnät, överföring', r.kwh * (k.nat_overforing_ore || 0) / 100, 'var(--neonMag)'],
     ['Energiskatt', r.kwh * (k.energiskatt_ore || 0) / 100, 'var(--neonHot)'],
     ['Elnät, fast', (k.nat_fast_kr_ar || 0) / 12, '#8592A3'],
@@ -374,13 +392,15 @@ function renderManad(c, now, forb) {
   ];
   const total = delar.reduce((a, d) => a + d[1], 0), max = Math.max(...delar.map(d => d[1]), 1);
   const [y, m] = now.date.split('-').map(Number);
+  $('mLab').textContent = prisVy === 'total' ? 'Prognos hela månaden, allt inräknat' : 'Prognos hela månaden, bara spot';
   $('manadRubrik').textContent = `Elkostnad ${new Date(Date.UTC(y, m - 1, 15)).toLocaleString('sv-SE', {month: 'long'})}`;
   $('mTotal').innerHTML = `≈ ${kr(total)}<small>kr</small>`;
   $('mProg').style.width = `${r.hela / r.dim * 100}%`;
-  $('mInfo').textContent = `${fmt(r.kwh)} kWh väntat · ${r.hela} av ${r.dim} dagar klara · ${fmt(r.snittKwh)} kWh/dag (från ${r.kalla}) · elpris ${fmt(r.snittPris * 100)} öre/kWh`;
+  const prisKwh = total / r.kwh * 100;
+  $('mInfo').textContent = `${fmt(r.kwh)} kWh väntat · ${r.hela} av ${r.dim} dagar klara · ${fmt(r.snittKwh)} kWh/dag (från ${r.kalla}) · ${fmt(prisKwh)} öre/kWh ${vyText()}`;
   $('mParts').innerHTML = delar.filter(d => d[1] > 0.5).map(([namn, v, farg]) => `<div class="part"><span>${namn}</span><i><span style="width:${v / max * 100}%;background:${farg}"></span></i><b>${kr(v)} kr</b></div>`).join('');
   const prisKalla = [r.hela ? 'Tibbers faktiska kostnad för klara dagar' : '', r.spotDagar ? `spotpris + påslag för ${r.spotDagar === 2 ? 'idag och imorgon' : 'idag'}` : ''].filter(Boolean).join(' och ');
-  $('mNote').textContent = `Inkl. moms. Bara den här månaden räknas. Elpriset bygger på ${prisKalla}; resten av månaden antas kosta samma snittpris.`;
+  $('mNote').textContent = `${prisVy === 'total' ? 'Allt inräknat, inkl. moms.' : 'Bara spotkostnaden (exkl. moms, påslag, nät och skatt) – växla till Totalpris för hela räkningen.'} Bara den här månaden räknas. Elpriset bygger på ${prisKalla}; resten av månaden antas kosta samma snittpris.`;
 }
 function renderCosts(c) {
   const k = {...(defaults.kostnad || {}), ...(c.kostnad || {})};
@@ -391,17 +411,18 @@ function renderForbrukning(now, priser, forb, ladd) {
   const har = dagar.some(([d]) => (forb[d] || []).length || (ladd[d] || []).length);
   $('forbrukningCard').classList.toggle('hide', !har);
   if (!har) return;
+  $('forbNote').textContent = `Kronor och öre: ${vyText()}. Från Tibber och Easee – timdata kan komma med några timmars fördröjning.`;
   $('kpis').innerHTML = dagar.map(([d, namn]) => {
     const rader = forb[d] || [];
     const bilKwh = (ladd[d] || []).reduce((a, r) => a + r[1], 0);
     if (!rader.length) return `<div class="kpi"><div class="mute">${namn}</div><div class="mute" style="margin-top:8px">Ingen husdata än${bilKwh > 0.05 ? ` · elbil ${fmt(bilKwh)} kWh` : ''}</div></div>`;
-    const kwh = rader.reduce((a, r) => a + r[1], 0), kr = rader.reduce((a, r) => a + (r[2] || 0), 0);
     const spot = Object.fromEntries(priser[d] || []);
+    const kwh = rader.reduce((a, r) => a + r[1], 0), kr = rader.reduce((a, r) => a + (kostnadKr(r[1], spot[r[0]], r[2]) || 0), 0);
     const medRader = rader.filter(r => spot[r[0]] != null);
     let jmf = '';
     if (medRader.length >= 6) {
-      const vagt = medRader.reduce((a, r) => a + r[1] * spot[r[0]], 0) / medRader.reduce((a, r) => a + r[1], 0);
-      const snitt = Object.values(spot).reduce((a, b) => a + b, 0) / Object.values(spot).length;
+      const vagt = medRader.reduce((a, r) => a + r[1] * visatPris(spot[r[0]]), 0) / medRader.reduce((a, r) => a + r[1], 0);
+      const snitt = Object.values(spot).reduce((a, b) => a + visatPris(b), 0) / Object.values(spot).length;
       const diff = (vagt - snitt) / snitt * 100;
       jmf = `<div class="save ${diff <= 0 ? 'ok' : 'bad'}">${diff <= 0 ? '▼' : '▲'} ${fmt(Math.abs(diff))} % ${diff <= 0 ? 'billigare' : 'dyrare'} än dygnets snittpris</div>`;
     }
@@ -469,9 +490,7 @@ function visaTimme(i) {
   if (typeof x.kwh === 'number') {
     h += rad('Hela huset', `${fmt(x.kwh)} kWh`);
     if (typeof x.bil === 'number' && x.bil > 0.05) h += rad('varav elbil', `${fmt(x.bil)} kWh`);
-    const elkr = typeof x.kr === 'number' ? x.kr : x.kwh * prisInkl / 100;
-    h += rad('Elkostnad', `${fmt(elkr)} kr`);
-    h += rad('inkl. nät + skatt', `${fmt(elkr + x.kwh * (((cfg().kostnad || {}).nat_overforing_ore ?? (defaults.kostnad || {}).nat_overforing_ore ?? 0) + ((cfg().kostnad || {}).energiskatt_ore ?? (defaults.kostnad || {}).energiskatt_ore ?? 0)) / 100)} kr`);
+    h += rad(prisVy === 'total' ? 'Kostnad, allt inräknat' : 'Kostnad, spot', `${fmt(kostnadKr(x.kwh, x.ore, typeof x.kr === 'number' ? x.kr : null))} kr`);
   } else if (typeof x.bil === 'number' && x.bil > 0.05) {
     h += rad('Elbil', `${fmt(x.bil)} kWh`);
   } else {
