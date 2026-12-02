@@ -316,11 +316,14 @@ async function save(apply) {
   for (const b of ['save', 'saveApply', 'reset']) $(b).disabled = true;
   try {
     if (JSON.stringify(draft) !== JSON.stringify(saved)) { await setVar('DAIKIN_INSTALLNINGAR', draft); saved = JSON.parse(JSON.stringify(draft)); }
-    if (apply) await gh('/actions/workflows/styr.yml/dispatches', {method: 'POST', body: JSON.stringify({ref: 'main', inputs: {tvinga: 'true', torrkorning: 'false'}})});
+    if (apply) {
+      try { await gh('/actions/workflows/styr.yml/dispatches', {method: 'POST', body: JSON.stringify({ref: 'main', inputs: {tvinga: 'true', torrkorning: 'false'}})}); }
+      catch (err) { throw new Error(/403/.test(err.message) ? 'inställningarna sparades, men körningen kunde inte startas – tokenen behöver Actions: Read and write' : 'inställningarna sparades, men körningen kunde inte startas (' + err.message + ')'); }
+    }
     msg.className = 'msg ok';
     msg.textContent = apply ? 'Sparat – körningen startar om en liten stund.' : 'Sparat – gäller från nästa körning.';
     if (apply) setTimeout(loadRuns, 4000);
-  } catch (err) { msg.className = 'msg bad'; msg.textContent = 'Kunde inte spara: ' + err.message; }
+  } catch (err) { msg.className = 'msg bad'; msg.textContent = /^inställningarna sparades/.test(err.message) ? err.message[0].toUpperCase() + err.message.slice(1) + '.' : 'Kunde inte spara: ' + err.message; }
   render();
 }
 $('save').onclick = () => save(false);
