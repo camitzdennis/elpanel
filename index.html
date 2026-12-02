@@ -15,7 +15,7 @@
    LAYOUT: status + graf överst, enheter, inställningar, körningar */
 :root{color-scheme:dark;
 --bg:#0B0F14;--card:#121821;--card2:#171F2A;--ink:#E9EEF4;--mute:#8592A3;--line:#222C38;
---hot:#FF7A3D;--hot2:#FFB26B;--cold:#5B9BFF;--cold2:#9CC3FF;--norm:#2B3644;--soft:#1C2531;--ok:#46C57A;--car:#3FD5C0;--bad:#FF5D5D}
+--hot:#FF7A3D;--hot2:#FFB26B;--cold:#5B9BFF;--cold2:#9CC3FF;--norm:#2B3644;--soft:#1C2531;--ok:#46C57A;--car:#B8FF3C;--neonHot:#FF6A1F;--neonCold:#2FB8FF;--neonCyan:#00F0FF;--neonMag:#FF3DCB;--neonLime:#B8FF3C;--bad:#FF5D5D}
 *{box-sizing:border-box;min-width:0}
 body{margin:0;background:radial-gradient(1200px 600px at 80% -10%,rgba(255,122,61,.10),transparent 60%),radial-gradient(900px 500px at -10% 10%,rgba(91,155,255,.08),transparent 60%),var(--bg);background-attachment:fixed;color:var(--ink);font:16px/1.5 Figtree,system-ui,sans-serif;overflow-x:clip}
 .wrap{max-width:1100px;margin:0 auto;padding:clamp(16px,3vw,36px) max(4vw,16px) 60px}
@@ -24,37 +24,55 @@ h1{font-size:clamp(28px,4vw,40px);line-height:1.05;margin:0;font-weight:800;lett
 h2{font-size:20px;margin:0 0 12px;font-weight:800}
 .mute{color:var(--mute);font-size:14px}
 .pill{display:inline-flex;align-items:center;gap:8px;padding:6px 12px;border-radius:99px;background:var(--soft);font-weight:600;font-size:14px}
-.dot{width:9px;height:9px;border-radius:50%;background:var(--hot)}
+.dot{width:9px;height:9px;border-radius:50%;background:var(--neonCyan);box-shadow:0 0 10px var(--neonCyan)}
 .card{background:linear-gradient(180deg,var(--card2),var(--card));border:1px solid var(--line);border-radius:18px;box-shadow:0 1px 0 rgba(255,255,255,.03) inset,0 20px 40px -24px rgba(0,0,0,.6);padding:clamp(16px,2.4vw,24px);margin-bottom:18px}
 .now{display:grid;grid-template-columns:auto 1fr;gap:6px 28px;align-items:end;margin-bottom:12px}
 .big{font-size:clamp(40px,7vw,64px);font-weight:800;line-height:1;letter-spacing:-.02em}
 .tabs{display:flex;gap:6px;margin-left:auto}
 .tabs button,.btn{font:inherit;font-weight:600;font-size:15px;border:1px solid var(--line);background:var(--card);color:var(--ink);border-radius:10px;padding:0 14px;min-height:44px;cursor:pointer}
 .tabs button[aria-pressed=true]{background:var(--soft);color:var(--ink);border-color:var(--hot);box-shadow:0 0 0 1px var(--hot) inset}
-.btn.primary{background:linear-gradient(180deg,var(--hot2),var(--hot));border-color:transparent;color:#1A0E06;box-shadow:0 8px 24px -10px rgba(255,122,61,.7)}
+.btn.primary{background:var(--neonCyan);border-color:transparent;color:#00181B;box-shadow:0 0 18px rgba(0,240,255,.45)}
 .btn:disabled{opacity:.5;cursor:default}
 button:focus-visible,input:focus-visible{outline:3px solid var(--cold);outline-offset:2px}
 .fig{position:relative;height:280px}.fig>svg{position:absolute;inset:0;width:100%;height:100%}
 .legend{display:flex;flex-wrap:wrap;gap:6px 18px;font-size:14px;color:var(--mute);margin-top:8px}
 .legend i{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:6px;vertical-align:-1px}
-.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:12px}
-.dev{align-content:start;border:1px solid var(--line);border-radius:14px;background:rgba(255,255,255,.015);padding:14px;display:grid;gap:10px}
-.dev.off{opacity:.6}
-.devtop{display:flex;justify-content:space-between;gap:8px;align-items:baseline}
-.devtop b{font-size:17px}
-.use{display:flex;gap:14px;font-size:14px;color:var(--mute);border-top:1px solid var(--line);padding-top:8px}
-.use b{color:var(--ink);font-weight:700;white-space:nowrap}
-.src{font-size:12px;font-weight:600;color:var(--mute);background:var(--soft);padding:2px 8px;border-radius:99px;white-space:nowrap}
-.temps{display:flex;gap:18px;font-size:14px;color:var(--mute)}
-.temps b{display:block;font-size:22px;color:var(--ink);white-space:nowrap}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(270px,1fr));gap:14px}
+.dev{--acc:var(--neonCyan);position:relative;align-content:start;display:grid;gap:12px;padding:16px;border-radius:16px;
+  background:linear-gradient(160deg,rgba(255,255,255,.035),rgba(255,255,255,.008));border:1px solid var(--line);overflow:hidden}
+.dev::before{content:"";position:absolute;inset:0 0 auto 0;height:2px;background:var(--acc);box-shadow:0 0 14px var(--acc),0 0 28px var(--acc);opacity:.9}
+.dev.mill{--acc:var(--neonMag)}
+.dev.on{border-color:color-mix(in srgb,var(--acc) 35%,var(--line));box-shadow:0 0 0 1px color-mix(in srgb,var(--acc) 10%,transparent),0 18px 40px -26px var(--acc)}
+.dev.off{opacity:.55}.dev.off::before{opacity:.25;box-shadow:none}
+.devtop{display:flex;justify-content:space-between;gap:8px;align-items:center}
+.devtop b{font-size:18px;letter-spacing:-.01em}
+.src{font-size:11px;font-weight:800;letter-spacing:.04em;color:var(--acc);border:1px solid color-mix(in srgb,var(--acc) 55%,transparent);padding:2px 9px;border-radius:99px;white-space:nowrap;text-shadow:0 0 8px var(--acc)}
+.hero{display:flex;align-items:flex-end;gap:16px;flex-wrap:wrap}
+.setp{font-size:44px;font-weight:800;line-height:.95;letter-spacing:-.03em;white-space:nowrap}
+.setp small{font-size:20px;font-weight:700;margin-left:2px;opacity:.8}
+.setp.hoj{color:var(--neonHot);text-shadow:0 0 18px rgba(255,106,31,.55)}
+.setp.sank{color:var(--neonCold);text-shadow:0 0 18px rgba(47,184,255,.55)}
+.setp.normal{color:var(--ink);text-shadow:0 0 18px rgba(255,255,255,.18)}
+.meta{display:grid;gap:2px;font-size:13px;color:var(--mute);padding-bottom:4px}
+.meta b{color:var(--ink);font-size:15px;white-space:nowrap}
+.lab{font-size:12px;color:var(--mute);font-weight:600;letter-spacing:.02em}
+.bars{display:grid;gap:7px}
+.bar{display:grid;grid-template-columns:42px 1fr auto;gap:10px;align-items:center;font-size:13px;color:var(--mute)}
+.bar i{display:block;height:7px;border-radius:99px;background:rgba(255,255,255,.06);overflow:hidden}
+.bar i span{display:block;height:100%;border-radius:99px;background:var(--acc);box-shadow:0 0 10px var(--acc)}
+.bar.y i span{opacity:.45;box-shadow:none}
+.bar b{color:var(--ink);font-weight:700;white-space:nowrap;min-width:64px;text-align:right}
+.ctrl{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;border-top:1px solid var(--line);padding-top:12px}
+.note{font-size:12px;font-weight:700;color:var(--neonLime);text-shadow:0 0 8px rgba(184,255,60,.5)}
 .row{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
 .step{display:inline-flex;align-items:center;border:1px solid var(--line);border-radius:10px;overflow:hidden}
 .step button{font:inherit;font-size:20px;width:44px;height:44px;border:0;background:var(--soft);color:var(--ink);cursor:pointer}
+.step button:hover{color:var(--neonCyan);text-shadow:0 0 8px var(--neonCyan)}
 .step output{min-width:78px;text-align:center;font-weight:700;white-space:nowrap}
 .switch{display:inline-flex;align-items:center;gap:10px;cursor:pointer;font-weight:600;min-height:44px}
 .switch input{appearance:none;width:46px;height:28px;border-radius:99px;background:var(--norm);position:relative;cursor:pointer;margin:0;transition:background .2s}
 .switch input::after{content:"";position:absolute;top:3px;left:3px;width:22px;height:22px;border-radius:50%;background:#fff;transition:transform .2s}
-.switch input:checked{background:var(--hot);box-shadow:0 0 12px rgba(255,122,61,.5)}.switch input:checked::after{transform:translateX(18px)}
+.switch input:checked{background:var(--neonCyan);box-shadow:0 0 14px rgba(0,240,255,.6)}.switch input:checked::after{transform:translateX(18px)}
 .settings{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:4px 28px}
 .settings .row{display:grid;gap:6px;justify-items:start;padding:10px 0;border-bottom:1px solid var(--line)}
 .actions{display:flex;flex-wrap:wrap;gap:10px;margin-top:16px;align-items:center}
@@ -117,9 +135,9 @@ button:focus-visible,input:focus-visible{outline:3px solid var(--cold);outline-o
     </div>
     <div class="fig" id="chartBox"><svg id="chart" role="img" aria-label="Elpris per timme och läge"></svg></div>
     <div class="legend">
-      <span><i style="background:linear-gradient(var(--hot2),var(--hot))"></i>Höj (billigt)</span>
+      <span><i style="background:var(--neonHot);box-shadow:0 0 8px var(--neonHot)"></i>Höj (billigt)</span>
       <span><i style="background:#3A4757"></i>Normal</span>
-      <span><i style="background:linear-gradient(var(--cold2),var(--cold))"></i>Sänk (dyrt)</span>
+      <span><i style="background:var(--neonCold);box-shadow:0 0 8px var(--neonCold)"></i>Sänk (dyrt)</span>
       <span id="legendCar" class="hide"><i style="background:var(--car);height:2px;width:14px;vertical-align:3px"></i>Elbil (kWh)</span>
       <span id="legendKwh" class="hide"><i style="background:var(--ink);height:2px;width:14px;vertical-align:3px"></i>Förbrukning (kWh)</span>
       <span id="chartNote"></span>
@@ -227,9 +245,10 @@ function render() {
   const mode = c.pausad ? 'paus' : (cur?.mode || 'normal');
 
   $('statusText').textContent = c.pausad ? 'Pausad' : 'Styr efter elpriset';
-  $('statusDot').style.background = c.pausad ? 'var(--mute)' : 'var(--hot)';
+  $('statusDot').style.background = c.pausad ? 'var(--mute)' : 'var(--neonCyan)';
   $('nowMode').textContent = MODES[mode];
-  $('nowMode').style.color = mode === 'hoj' ? 'var(--hot)' : mode === 'sank' ? 'var(--cold2)' : 'var(--ink)';
+  $('nowMode').style.color = mode === 'hoj' ? 'var(--neonHot)' : mode === 'sank' ? 'var(--neonCold)' : 'var(--ink)';
+  $('nowMode').style.textShadow = mode === 'hoj' ? '0 0 24px rgba(255,106,31,.55)' : mode === 'sank' ? '0 0 24px rgba(47,184,255,.55)' : '0 0 20px rgba(255,255,255,.15)';
   $('nowPrice').textContent = cur ? `${fmt(cur.ore)} öre/kWh kl ${String(now.hour).padStart(2, '0')}` : '';
   $('lastRun').textContent = state.kord ? `Senaste körning ${new Date(state.kord).toLocaleString('sv-SE', {dateStyle: 'short', timeStyle: 'short'})}` + (state.anrop_kvar ? ` · ${state.anrop_kvar} Daikin-anrop kvar idag` : '') : 'Ingen körning ännu';
   $('chartNote').textContent = !p.length ? 'Inga priser sparade ännu – kommer vid nästa körning.' : priser[imorgon] ? '' : 'Morgondagens priser kommer efter ca 13:00.';
@@ -278,10 +297,11 @@ function drawChart() {
   const bw = (W - L) / p.length, y = v => T + (H - T - B) * (1 - (v - min) / (max - min));
   const step = max > 300 ? 100 : max > 120 ? 50 : 20, small = W < 520;
   let g = `<defs>
-    <linearGradient id="gHot" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#FFB26B"/><stop offset="1" stop-color="#FF7A3D" stop-opacity=".75"/></linearGradient>
-    <linearGradient id="gCold" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#9CC3FF"/><stop offset="1" stop-color="#5B9BFF" stop-opacity=".75"/></linearGradient>
+    <linearGradient id="gHot" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#FFA15C"/><stop offset="1" stop-color="#FF6A1F" stop-opacity=".8"/></linearGradient>
+    <linearGradient id="gCold" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#8FE0FF"/><stop offset="1" stop-color="#2FB8FF" stop-opacity=".8"/></linearGradient>
     <linearGradient id="gNorm" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#3A4757"/><stop offset="1" stop-color="#2B3644" stop-opacity=".8"/></linearGradient>
-    <filter id="glow" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="6" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter></defs>`;
+    <filter id="glow" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="6" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
+    <filter id="glow2" x="-10%" y="-10%" width="120%" height="120%"><feGaussianBlur stdDeviation="2.5" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter></defs>`;
   for (let v = 0; v <= max; v += step) g += `<line x1="${L}" x2="${W}" y1="${y(v)}" y2="${y(v)}" stroke="var(--line)"/><text x="${L - 6}" y="${y(v) + 4}" text-anchor="end" font-size="11" fill="var(--mute)">${v}</text>`;
   g += `<text x="0" y="11" font-size="11" fill="var(--mute)">öre</text>`;
   p.forEach((x, i) => {
@@ -300,7 +320,7 @@ function drawChart() {
     const linje = (data, farg, bredd, etikett) => {
       if (!data.length) return '';
       const pts = data.map(([i, k]) => `${L + i * bw + bw / 2},${ky(k)}`);
-      return `<polyline points="${pts.join(' ')}" fill="none" stroke="${farg}" stroke-width="${bredd}" stroke-linejoin="round" opacity=".9"/>` +
+      return `<polyline points="${pts.join(' ')}" fill="none" stroke="${farg}" stroke-width="${bredd}" stroke-linejoin="round" opacity=".95" filter="url(#glow2)"/>` +
         data.filter(([, k]) => k > 0.05).map(([i, k]) => `<circle cx="${L + i * bw + bw / 2}" cy="${ky(k)}" r="${small ? 1.6 : 2.4}" fill="${farg}"><title>${etikett}: ${fmt(k)} kWh</title></circle>`).join('');
     };
     if (bil.some(([, k]) => k > 0.05)) g += linje(bil, 'var(--car)', 1.75, 'Elbil');
@@ -325,17 +345,29 @@ function enhetsforbrukning(kalla, namn) {
 }
 function renderDevices(c, mode) {
   const enheter = state.enheter || {}, kort = [];
-  for (const kalla of Object.keys(KALLOR)) for (const [namn, info] of Object.entries(enheter[kalla] || {})) {
-    const ds = devSettings(c, kalla, namn), delta = mode === 'hoj' ? ds.hojning : mode === 'sank' ? -ds.sankning : 0;
-    const id = `${kalla}::${namn}`;
-    kort.push(`<div class="dev ${ds.styr ? '' : 'off'}">
-      <div class="devtop"><b>${esc(namn)}</b><span class="src">${esc(KALLOR[kalla].namn)}${info.rum && info.rum !== namn ? ' · ' + esc(info.rum) : ''}</span></div>
-      <div class="temps"><span>Inställt nu<b>${fmt(info.bor)} °C</b></span>${info.temp != null ? `<span>Rummet<b>${fmt(info.temp)} °C</b></span>` : ''}${ds.styr && !c.pausad ? `<span>Enligt plan<b>${fmt(ds.bas + delta)} °C</b></span>` : ''}</div>
-      ${(u => u ? `<div class="use"><span>Igår <b>${u.igar == null ? '–' : fmt(u.igar) + ' kWh'}</b></span><span>Idag <b>${u.idag == null ? '–' : fmt(u.idag) + ' kWh'}</b></span></div>` : '')(enhetsforbrukning(kalla, namn))}
-      ${ds.styr && !ds.hojning && !ds.sankning ? '<div class="mute">Hålls jämn – följer inte elpriset</div>' : ''}
-      ${info.status && !['styrs', 'styrs inte'].includes(info.status) ? `<div class="mute">${esc(info.status)}</div>` : ''}
-      <div class="row"><label class="switch"><input type="checkbox" data-styr="${esc(id)}" ${ds.styr ? 'checked' : ''}> Styr efter pris</label>
-      ${ds.styr ? `<span>${stepper('bas:' + id, ds.bas, ' °C')}</span>` : ''}</div>
+  const alla = Object.keys(KALLOR).flatMap(k => Object.entries(enheter[k] || {}).map(([namn, info]) => [k, namn, info]));
+  const maxKwh = Math.max(1, ...alla.flatMap(([k, n]) => { const u = enhetsforbrukning(k, n) || {}; return [u.igar || 0, u.idag || 0]; }));
+  for (const [kalla, namn, info] of alla) {
+    const ds = devSettings(c, kalla, namn), styrd = ds.styr && !c.pausad;
+    const delta = mode === 'hoj' ? ds.hojning : mode === 'sank' ? -ds.sankning : 0;
+    const klass = styrd && delta > 0 ? 'hoj' : styrd && delta < 0 ? 'sank' : 'normal';
+    const id = `${kalla}::${namn}`, u = enhetsforbrukning(kalla, namn);
+    const stapel = (etikett, v, cls) => `<div class="bar ${cls}"><span>${etikett}</span><i><span style="width:${v == null ? 0 : Math.max(2, v / maxKwh * 100)}%"></span></i><b>${v == null ? '–' : fmt(v) + ' kWh'}</b></div>`;
+    const [heltal, dec] = fmt(info.bor).split(',');
+    kort.push(`<div class="dev ${kalla} ${ds.styr ? 'on' : 'off'}">
+      <div class="devtop"><b>${esc(namn)}</b><span class="src">${esc(KALLOR[kalla].namn.toUpperCase())}</span></div>
+      <div class="hero">
+        <div><div class="lab">Inställt nu</div><div class="setp ${klass}">${esc(heltal)}${dec ? `<small>,${esc(dec)}</small>` : ''}<small>°</small></div></div>
+        <div class="meta">
+          ${info.temp != null ? `<span>Rummet <b>${fmt(info.temp)} °C</b></span>` : ''}
+          ${styrd ? `<span>Plan <b>${fmt(ds.bas + delta)} °C</b></span>` : ''}
+          ${info.status && !['styrs', 'styrs inte'].includes(info.status) ? `<span class="bad">${esc(info.status)}</span>` : ''}
+        </div>
+      </div>
+      ${ds.styr && !ds.hojning && !ds.sankning ? '<div class="note">◆ Hålls jämn – följer inte elpriset</div>' : ''}
+      ${u ? `<div class="bars">${stapel('Igår', u.igar, 'y')}${stapel('Idag', u.idag, '')}</div>` : ''}
+      <div class="ctrl"><label class="switch"><input type="checkbox" data-styr="${esc(id)}" ${ds.styr ? 'checked' : ''}> Styr</label>
+      ${ds.styr ? `<span title="Normaltemperatur">${stepper('bas:' + id, ds.bas, ' °C')}</span>` : ''}</div>
     </div>`);
   }
   $('devices').innerHTML = kort.join('') || '<p class="mute">Inga enheter rapporterade ännu. Klicka på Verkställ nu så hämtas de.</p>';
