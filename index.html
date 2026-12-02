@@ -42,6 +42,8 @@ button:focus-visible,input:focus-visible{outline:3px solid var(--cold);outline-o
 .dev.off{opacity:.6}
 .devtop{display:flex;justify-content:space-between;gap:8px;align-items:baseline}
 .devtop b{font-size:17px}
+.use{display:flex;gap:14px;font-size:14px;color:var(--mute);border-top:1px solid var(--line);padding-top:8px}
+.use b{color:var(--ink);font-weight:700;white-space:nowrap}
 .src{font-size:12px;font-weight:600;color:var(--mute);background:var(--soft);padding:2px 8px;border-radius:99px;white-space:nowrap}
 .temps{display:flex;gap:18px;font-size:14px;color:var(--mute)}
 .temps b{display:block;font-size:22px;color:var(--ink);white-space:nowrap}
@@ -314,6 +316,13 @@ const chartObs = new ResizeObserver(drawChart); chartObs.observe($('chart'));
 function stepper(id, value, unit) {
   return `<span class="step"><button type="button" data-step="${id}" data-d="-1" aria-label="Minska">−</button><output id="o-${id}">${fmt(value)}${unit}</output><button type="button" data-step="${id}" data-d="1" aria-label="Öka">+</button></span>`;
 }
+function enhetsforbrukning(kalla, namn) {
+  const ef = state.enhetsforbrukning || {}, v = (ef[kalla] || {})[namn], now = stockholm();
+  if (!v) return null;
+  if (ef.datum === now.date) return v;
+  if (ef.datum === addDay(now.date, -1)) return {igar: v.idag, idag: null};  // hämtat igår – dess "idag" är vår igår
+  return null;
+}
 function renderDevices(c, mode) {
   const enheter = state.enheter || {}, kort = [];
   for (const kalla of Object.keys(KALLOR)) for (const [namn, info] of Object.entries(enheter[kalla] || {})) {
@@ -322,6 +331,7 @@ function renderDevices(c, mode) {
     kort.push(`<div class="dev ${ds.styr ? '' : 'off'}">
       <div class="devtop"><b>${esc(namn)}</b><span class="src">${esc(KALLOR[kalla].namn)}${info.rum && info.rum !== namn ? ' · ' + esc(info.rum) : ''}</span></div>
       <div class="temps"><span>Inställt nu<b>${fmt(info.bor)} °C</b></span>${info.temp != null ? `<span>Rummet<b>${fmt(info.temp)} °C</b></span>` : ''}${ds.styr && !c.pausad ? `<span>Enligt plan<b>${fmt(ds.bas + delta)} °C</b></span>` : ''}</div>
+      ${(u => u ? `<div class="use"><span>Igår <b>${u.igar == null ? '–' : fmt(u.igar) + ' kWh'}</b></span><span>Idag <b>${u.idag == null ? '–' : fmt(u.idag) + ' kWh'}</b></span></div>` : '')(enhetsforbrukning(kalla, namn))}
       ${ds.styr && !ds.hojning && !ds.sankning ? '<div class="mute">Hålls jämn – följer inte elpriset</div>' : ''}
       ${info.status && !['styrs', 'styrs inte'].includes(info.status) ? `<div class="mute">${esc(info.status)}</div>` : ''}
       <div class="row"><label class="switch"><input type="checkbox" data-styr="${esc(id)}" ${ds.styr ? 'checked' : ''}> Styr efter pris</label>
