@@ -299,40 +299,68 @@ const KOSTNADSFALT = [
   ['nat_fast_kr_ar', 'Elnät, fast avgift', 'kr/år'],
   ['nat_overforing_ore', 'Elnät, överföring', 'öre/kWh'],
   ['energiskatt_ore', 'Energiskatt', 'öre/kWh'],
+  ['tibber_paslag_ore', 'Tibber, påslag', 'öre/kWh'],
   ['elhandel_fast_kr_man', 'Elhandel, månadsavgift', 'kr/mån'],
 ];
 const kr = v => Math.round(v).toLocaleString('sv-SE');
-function renderManad(c, now, forb) {
-  const dagar = (state.dagar || []).filter(d => d[0] < now.date).sort((a, b) => a[0] < b[0] ? -1 : 1);
-  $('manadCard').classList.toggle('hide', !dagar.length);
-  if (!dagar.length) return;
+/* Månadsprognos – bygger bara på det som är känt i innevarande månad:
+   hela dygn: Tibbers faktiska kWh och kr · idag/imorgon: kända spotpriser + påslag + moms, fördelat som din dygnsprofil ·
+   övriga dagar: snittförbrukning × snittpriset av det kända. */
+function prognos(c, now, forb) {
   const k = {...(defaults.kostnad || {}), ...(c.kostnad || {})};
   const [y, m] = now.date.split('-').map(Number), manad = now.date.slice(0, 7);
   const dim = new Date(Date.UTC(y, m, 0)).getUTCDate();
-  const iManad = dagar.filter(d => d[0].startsWith(manad));
-  const fonster = iManad.length >= 7 ? iManad : dagar.slice(-7);
-  const snittKwh = fonster.reduce((a, d) => a + d[1], 0) / fonster.length;
-  const prisFonster = fonster.filter(d => d[2] != null);
-  const snittPris = prisFonster.length ? prisFonster.reduce((a, d) => a + d[2], 0) / prisFonster.reduce((a, d) => a + d[1], 0) : 0;
-  const kvar = dim - iManad.length;  // inklusive idag
-  const kwhHittills = iManad.reduce((a, d) => a + d[1], 0);
-  const elHittills = iManad.reduce((a, d) => a + (d[2] ?? d[1] * snittPris), 0);
-  const kwh = kwhHittills + snittKwh * kvar;
+  const hela = (state.dagar || []).filter(d => d[0].startsWith(manad) && d[0] < now.date);
+  const idagTim = forb[now.date] || [];
+  let snittKwh, kalla;
+  if (hela.length) { snittKwh = hela.reduce((a, d) => a + d[1], 0) / hela.length; kalla = `${hela.length} ${hela.length === 1 ? 'dag' : 'dagar'} i månaden`; }
+  else if (idagTim.length >= 3) { snittKwh = idagTim.reduce((a, r) => a + r[1], 0) / idagTim.length * 24; kalla = `dagens ${idagTim.length} timmar hittills`; }
+  else return null;
+  // Dygnsprofil (andel av dygnets kWh per timme) från senaste hela dygnet med timdata, annars jämn.
+  const profDag = [addDay(now.date, -1), now.date].find(d => (forb[d] || []).length >= 20);
+  const prof = Array(24).fill(1 / 24);
+  if (profDag) { const s = forb[profDag].reduce((a, r) => a + r[1], 0); if (s > 0) { prof.fill(0); forb[profDag].forEach(r => prof[r[0]] = r[1] / s); } }
+  const paslag = k.tibber_paslag_ore ?? 12.5;
+  const kandaDagar = [];  // [kWh, kr]
+  for (const d of hela) kandaDagar.push([d[1], d[2] ?? null]);
+  const spotDag = d => {
+    const pr = (state.priser || {})[d]; if (!pr || pr.length < 20) return null;
+    const kr = pr.reduce((a, [h, ore]) => a + snittKwh * (prof[h] ?? 1 / 24) * ((ore + paslag / 1.25) * 1.25) / 100, 0);
+    return [snittKwh, kr];
+  };
+  const imorgon = addDay(now.date, 1);
+  const idagEst = spotDag(now.date), imorgonEst = imorgon.startsWith(manad) ? spotDag(imorgon) : null;
+  let elKand = hela.reduce((a, d) => a + (d[2] || 0), 0), kwhKand = hela.reduce((a, d) => a + (d[2] != null ? d[1] : 0), 0);
+  let elFram = 0, dagarKvar = dim - hela.length;
+  for (const est of [idagEst, imorgonEst]) if (est) { elFram += est[1]; elKand += est[1]; kwhKand += est[0]; dagarKvar--; }
+  const snittPris = kwhKand ? elKand / kwhKand : null;
+  if (snittPris == null) return null;
+  const elHela = hela.reduce((a, d) => a + (d[2] ?? d[1] * snittPris), 0);
+  const kwh = hela.reduce((a, d) => a + d[1], 0) + snittKwh * (dim - hela.length);
+  const el = elHela + elFram + dagarKvar * snittKwh * snittPris;
+  return {k, dim, hela: hela.length, snittKwh, snittPris, kalla, kwh, el, spotDagar: [idagEst, imorgonEst].filter(Boolean).length};
+}
+function renderManad(c, now, forb) {
+  const r = prognos(c, now, forb);
+  $('manadCard').classList.toggle('hide', !r);
+  if (!r) return;
+  const {k} = r;
   const delar = [
-    ['El (Tibber)', elHittills + snittKwh * snittPris * kvar, 'var(--neonCyan)'],
-    ['Elnät, överföring', kwh * (k.nat_overforing_ore || 0) / 100, 'var(--neonMag)'],
-    ['Energiskatt', kwh * (k.energiskatt_ore || 0) / 100, 'var(--neonHot)'],
+    ['El (Tibber)', r.el, 'var(--neonCyan)'],
+    ['Elnät, överföring', r.kwh * (k.nat_overforing_ore || 0) / 100, 'var(--neonMag)'],
+    ['Energiskatt', r.kwh * (k.energiskatt_ore || 0) / 100, 'var(--neonHot)'],
     ['Elnät, fast', (k.nat_fast_kr_ar || 0) / 12, '#8592A3'],
     ['Elhandel, avgift', k.elhandel_fast_kr_man || 0, '#5A6675'],
   ];
   const total = delar.reduce((a, d) => a + d[1], 0), max = Math.max(...delar.map(d => d[1]), 1);
-  const manadNamn = new Date(Date.UTC(y, m - 1, 15)).toLocaleString('sv-SE', {month: 'long'});
-  $('manadRubrik').textContent = `Elkostnad ${manadNamn}`;
+  const [y, m] = now.date.split('-').map(Number);
+  $('manadRubrik').textContent = `Elkostnad ${new Date(Date.UTC(y, m - 1, 15)).toLocaleString('sv-SE', {month: 'long'})}`;
   $('mTotal').innerHTML = `≈ ${kr(total)}<small>kr</small>`;
-  $('mProg').style.width = `${iManad.length / dim * 100}%`;
-  $('mInfo').textContent = `${fmt(kwh)} kWh väntat · ${iManad.length} av ${dim} dagar klara · snitt ${fmt(snittKwh)} kWh/dag (${iManad.length >= 7 ? 'månadens snitt' : 'senaste 7 dagarna'})`;
-  $('mParts').innerHTML = delar.map(([namn, v, farg]) => `<div class="part"><span>${namn}</span><i><span style="width:${v / max * 100}%;background:${farg}"></span></i><b>${kr(v)} kr</b></div>`).join('');
-  $('mNote').textContent = `Inkl. moms. Tibbers kostnad för hela dygn${k.natbolag ? ', nätavgifter för ' + k.natbolag : ''}. Idag räknas med snittet tills dygnet är klart.`;
+  $('mProg').style.width = `${r.hela / r.dim * 100}%`;
+  $('mInfo').textContent = `${fmt(r.kwh)} kWh väntat · ${r.hela} av ${r.dim} dagar klara · ${fmt(r.snittKwh)} kWh/dag (från ${r.kalla}) · elpris ${fmt(r.snittPris * 100)} öre/kWh`;
+  $('mParts').innerHTML = delar.filter(d => d[1] > 0.5).map(([namn, v, farg]) => `<div class="part"><span>${namn}</span><i><span style="width:${v / max * 100}%;background:${farg}"></span></i><b>${kr(v)} kr</b></div>`).join('');
+  const prisKalla = [r.hela ? 'Tibbers faktiska kostnad för klara dagar' : '', r.spotDagar ? `spotpris + påslag för ${r.spotDagar === 2 ? 'idag och imorgon' : 'idag'}` : ''].filter(Boolean).join(' och ');
+  $('mNote').textContent = `Inkl. moms. Bara den här månaden räknas. Elpriset bygger på ${prisKalla}; resten av månaden antas kosta samma snittpris.`;
 }
 function renderCosts(c) {
   const k = {...(defaults.kostnad || {}), ...(c.kostnad || {})};
