@@ -30,14 +30,14 @@ h2{font-size:20px;margin:0 0 12px;font-weight:800}
 .big{font-size:clamp(40px,7vw,64px);font-weight:800;line-height:1;letter-spacing:-.02em}
 .tabs{display:flex;gap:6px;margin-left:auto}
 .tabs button,.btn{font:inherit;font-weight:600;font-size:15px;border:1px solid var(--line);background:var(--card);color:var(--ink);border-radius:10px;padding:0 14px;min-height:44px;cursor:pointer}
-.tabs button[aria-pressed=true]{background:var(--soft);color:var(--ink);border-color:var(--hot);box-shadow:0 0 0 1px var(--hot) inset}
+.tabs button[aria-pressed=true]{background:var(--soft);color:var(--ink);border-color:var(--neonCyan);box-shadow:0 0 0 1px var(--neonCyan) inset}
 .btn.primary{background:var(--neonCyan);border-color:transparent;color:#00181B}
 .btn:disabled{opacity:.5;cursor:default}
 button:focus-visible,input:focus-visible{outline:3px solid var(--cold);outline-offset:2px}
 .fig{position:relative;height:280px}
 .fig svg{touch-action:pan-y}
 .fig svg{cursor:crosshair}
-.tip{position:absolute;top:8px;z-index:2;pointer-events:none;min-width:190px;max-width:240px;background:#0E141B;border:1px solid var(--line);border-radius:12px;padding:10px 12px;font-size:13px;line-height:1.45;color:var(--mute)}
+.tip{position:absolute;top:8px;z-index:2;pointer-events:none;min-width:210px;max-width:260px;background:#0E141B;border:1px solid var(--line);border-radius:12px;padding:10px 12px;font-size:13px;line-height:1.45;color:var(--mute)}
 .tip b{color:var(--ink)}
 .tip .t{font-weight:800;color:var(--ink);font-size:14px;margin-bottom:4px}
 .tip .r{display:flex;justify-content:space-between;gap:12px}
@@ -153,6 +153,10 @@ h3{font-size:16px;margin:22px 0 6px}
       </div>
       <div class="row">
         <div class="mute" id="nowPrice"></div>
+        <div class="tabs" role="group" aria-label="Prisvisning">
+          <button type="button" id="vySpot" aria-pressed="true">Spotpris</button>
+          <button type="button" id="vyTotal" aria-pressed="false">Totalpris</button>
+        </div>
       </div>
     </div>
     <div class="fig" id="chartBox"><svg id="chart" role="img" aria-label="Elpris per timme och läge"></svg><div class="tip hide" id="tip" role="status"></div></div>
@@ -228,6 +232,13 @@ const MODES = {hoj: 'Höj', normal: 'Normal', sank: 'Sänk', paus: 'Pausad'};
 let repo = store.get('elpanel.repo') || 'camitzdennis/daikin-elpris';
 let token = store.get('elpanel.token');
 let defaults = {}, saved = {}, draft = {}, state = {};
+let prisVy = store.get('elpanel.prisvy') === 'total' ? 'total' : 'spot';
+/* Totalpris per kWh inkl. moms: (spot + Tibbers påslag) × 1,25 + överföring + energiskatt. */
+function totalOre(spot, c) {
+  const k = {...(defaults.kostnad || {}), ...((c || cfg()).kostnad || {})};
+  return (spot + (k.tibber_paslag_ore ?? 12.5) / 1.25) * 1.25 + (k.nat_overforing_ore ?? 0) + (k.energiskatt_ore ?? 0);
+}
+const visatPris = (spot, c) => prisVy === 'total' ? totalOre(spot, c) : spot;
 
 /* ---------- GitHub ---------- */
 async function gh(path, opts = {}) {
@@ -288,7 +299,8 @@ function render() {
   $('statusDot').style.background = c.pausad ? 'var(--mute)' : 'var(--neonCyan)';
   $('nowMode').textContent = MODES[mode];
   $('nowMode').style.color = mode === 'hoj' ? 'var(--neonHot)' : mode === 'sank' ? 'var(--neonCold)' : 'var(--ink)';
-  $('nowPrice').textContent = cur ? `${fmt(cur.ore)} öre/kWh kl ${String(now.hour).padStart(2, '0')}` : '';
+  $('nowPrice').textContent = cur ? `${fmt(visatPris(cur.ore, c))} öre/kWh kl ${String(now.hour).padStart(2, '0')} ${prisVy === 'total' ? '(allt inräknat)' : '(spot exkl. moms)'}` : '';
+  $('vySpot').setAttribute('aria-pressed', String(prisVy === 'spot')); $('vyTotal').setAttribute('aria-pressed', String(prisVy === 'total'));
   $('lastRun').textContent = state.kord ? `Senaste körning ${new Date(state.kord).toLocaleString('sv-SE', {dateStyle: 'short', timeStyle: 'short'})}` + (state.anrop_kvar ? ` · ${state.anrop_kvar} Daikin-anrop kvar idag` : '') : 'Ingen körning ännu';
   $('chartNote').textContent = !p.length ? 'Inga priser sparade ännu – kommer vid nästa körning.' : priser[imorgon] ? '' : 'Morgondagens priser kommer efter ca 13:00.';
   chartData = {p, now, paslag: ({...(defaults.kostnad || {}), ...(c.kostnad || {})}).tibber_paslag_ore ?? 12.5};
@@ -404,7 +416,8 @@ function drawChart() {
   const s = $('chart'), W = s.clientWidth, H = s.clientHeight, {p, now} = chartData;
   const fore = x => x.d < now.date || (x.d === now.date && x.h < now.hour), arNu = x => x.d === now.date && x.h === now.hour;
   if (!W || !p.length) { s.innerHTML = ''; return; }
-  const L = 38, B = 24, T = 30, max = Math.max(...p.map(x => x.ore), 10) * 1.08, min = Math.min(0, ...p.map(x => x.ore));
+  const val = x => visatPris(x.ore);
+  const L = 38, B = 24, T = 30, max = Math.max(...p.map(val), 10) * 1.08, min = Math.min(0, ...p.map(val));
   const bw = (W - L) / p.length, y = v => T + (H - T - B) * (1 - (v - min) / (max - min));
   const step = max > 300 ? 100 : max > 120 ? 50 : 20, small = W < 520;
   let g = `<defs>
@@ -415,7 +428,7 @@ function drawChart() {
   g += `<text x="0" y="11" font-size="11" fill="var(--mute)">öre</text>`;
   p.forEach((x, i) => {
     const col = x.mode === 'hoj' ? 'url(#gHot)' : x.mode === 'sank' ? 'url(#gCold)' : 'url(#gNorm)';
-    const top = y(Math.max(x.ore, 0)), h = Math.max(1, y(Math.min(x.ore, 0)) - top);
+    const top = y(Math.max(val(x), 0)), h = Math.max(1, y(Math.min(val(x), 0)) - top);
     g += `<rect x="${L + i * bw + 1}" y="${top}" width="${Math.max(1, bw - 2)}" height="${h}" rx="3" fill="${col}" opacity="${fore(x) ? .5 : 1}"></rect>`;
     if (x.start) g += `${i ? `<line x1="${L + i * bw}" x2="${L + i * bw}" y1="${T - 14}" y2="${H - B}" stroke="var(--mute)" opacity=".5"/>` : ''}<text x="${L + i * bw + 4}" y="${T - 18}" font-size="12" font-weight="700" fill="var(--ink)">${x.start}</text>`;
     if (x.h % (small ? 12 : 6) === 0) g += `<text x="${L + i * bw + bw / 2}" y="${H - 6}" text-anchor="middle" font-size="11" fill="var(--mute)">${String(x.h).padStart(2, '0')}</text>`;
@@ -452,7 +465,7 @@ function visaTimme(i) {
   const prisInkl = (x.ore + chartData.paslag / 1.25) * 1.25;  // spot + Tibbers påslag, inkl. moms
   const rad = (a, b) => `<div class="r"><span>${a}</span><span>${b}</span></div>`;
   let h = `<div class="t">${dag} ${tim}</div>`;
-  h += rad('Spotpris', `${fmt(x.ore)} öre`) + rad('Läge', MODES[x.mode]);
+  h += rad('Spotpris (exkl. moms)', `${fmt(x.ore)} öre`) + rad('Totalpris', `${fmt(totalOre(x.ore))} öre`) + rad('Läge', MODES[x.mode]);
   if (typeof x.kwh === 'number') {
     h += rad('Hela huset', `${fmt(x.kwh)} kWh`);
     if (typeof x.bil === 'number' && x.bil > 0.05) h += rad('varav elbil', `${fmt(x.bil)} kWh`);
@@ -605,6 +618,9 @@ $('save').onclick = () => save(false);
 $('saveApply').onclick = () => save(true);
 $('reset').onclick = () => { draft = JSON.parse(JSON.stringify(saved)); render(); };
 $('reload').onclick = () => load();
+const satVy = v => { prisVy = v; store.set('elpanel.prisvy', v); render(); if (chartSel != null) visaTimme(chartSel); };
+$('vySpot').onclick = () => satVy('spot');
+$('vyTotal').onclick = () => satVy('total');
 $('logout').onclick = () => { store.del('elpanel.token'); token = null; show(false); };
 
 /* ---------- Laddning ---------- */
