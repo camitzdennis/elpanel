@@ -108,21 +108,6 @@ button:focus-visible,input:focus-visible{outline:3px solid var(--cold);outline-o
 .costs input{font:inherit;font-size:16px;font-weight:700;color:var(--ink);background:var(--soft);border:1px solid var(--line);border-radius:10px;padding:10px 12px;min-height:44px;width:100%}
 h3{font-size:16px;margin:22px 0 6px}
 @media(max-width:700px){.mon{grid-template-columns:1fr}.part{grid-template-columns:minmax(0,1fr) 70px 70px}}
-.tider{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,420px),1fr));gap:16px}
-.tdag{border:1px solid var(--line);border-radius:14px;padding:14px 16px;background:rgba(255,255,255,.015);display:grid;gap:10px;align-content:start}
-.tbast{font-size:15px;color:var(--mute)}
-.tbast b{color:var(--ink);font-size:22px;font-weight:800;margin-right:6px}
-.slots{display:grid;gap:5px}
-.slot{display:grid;grid-template-columns:96px minmax(0,1fr) 70px;gap:10px;align-items:center;font-size:13px;color:var(--mute)}
-.slot i{display:block;height:9px;border-radius:99px;background:rgba(255,255,255,.06);overflow:hidden}
-.slot i span{display:block;height:100%;border-radius:99px;background:#3A4757}
-.slot.bast{color:var(--ink);font-weight:700}.slot.bast i span{background:var(--neonCyan)}
-.slot.dyr i span{background:var(--neonHot)}
-.slot b{text-align:right;white-space:nowrap;color:var(--ink)}
-.slot.forbi{opacity:.35}
-.mat{font-size:14px;color:var(--mute);border-top:1px solid var(--line);padding-top:10px}
-.mat b{color:var(--ink)}
-.tval{display:flex;gap:6px;flex-wrap:wrap}
 .runs{list-style:none;margin:0;padding:0}
 .runs li{display:flex;gap:12px;padding:10px 0;border-bottom:1px solid var(--line);align-items:baseline;flex-wrap:wrap}
 .runs a{color:inherit;font-weight:600}
@@ -190,18 +175,6 @@ h3{font-size:16px;margin:22px 0 6px}
       <span id="legendKwh" class="hide"><i style="background:var(--ink);height:2px;width:14px;vertical-align:3px"></i>Förbrukning (kWh)</span>
       <span id="chartNote"></span>
     </div>
-  </section>
-
-  <section class="card hide" id="tiderCard">
-    <div class="row"><h2>Bästa tid att tvätta</h2>
-      <div class="tabs tval" role="group" aria-label="Vad ska köras">
-        <button type="button" data-akt="tvatt" aria-pressed="true">Tvätt</button>
-        <button type="button" data-akt="tork" aria-pressed="false">Tvätt + tork</button>
-        <button type="button" data-akt="disk" aria-pressed="false">Disk</button>
-      </div>
-    </div>
-    <div class="tider" id="tider"></div>
-    <p class="mute" style="margin:12px 0 0" id="tiderNote"></p>
   </section>
 
   <section class="card hide" id="forbrukningCard">
@@ -340,7 +313,6 @@ function render() {
   const kwhAt = (src, d, h) => ((src[d] || []).find(r => r[0] === h) || [])[1];
   const krAt = (d, h) => ((forb[d] || []).find(r => r[0] === h) || [])[2];
   const p = dagar.flatMap(([d, namn]) => plan(priser[d] || [], c).map((x, i) => ({...x, d, start: i === 0 ? namn : null, kwh: kwhAt(forb, d, x.h), bil: kwhAt(ladd, d, x.h), kr: krAt(d, x.h)})));
-  renderTider(c, now);
   renderForbrukning(now, priser, forb, ladd);
   renderManad(c, now, forb);
   const cur = plan(priser[now.date] || [], c).find(x => x.h === now.hour);
@@ -367,47 +339,6 @@ function render() {
 }
 
 let chartData = {p: [], now: null}, chartSel = null, chartGeo = null;
-/* Bästa starttid inom ett fönster (08–15). Kostnaden räknas på elpriset (spot + påslag + moms) –
-   nät och skatt är lika oavsett tid och påverkar inte vilken tid som är billigast. */
-const AKTIVITETER = {
-  tvatt: {namn: 'Tvätt', tim: 2, kwh: 1.2, fran: 8, till: 15},
-  tork: {namn: 'Tvätt + tork', tim: 4, kwh: 4.2, fran: 8, till: 15},
-  disk: {namn: 'Disk', tim: 2, kwh: 1.0, fran: 8, till: 15},
-};
-const MATLAGNING = {fran: 17, till: 18, kwh: 2.0};
-let aktivitet = store.get('elpanel.aktivitet') in AKTIVITETER ? store.get('elpanel.aktivitet') : 'tvatt';
-function renderTider(c, now) {
-  const a = AKTIVITETER[aktivitet], priser = state.priser || {};
-  const dagar = [[now.date, 'Idag'], [addDay(now.date, 1), 'Imorgon']].filter(([d]) => (priser[d] || []).length >= 20);
-  $('tiderCard').classList.toggle('hide', !dagar.length);
-  if (!dagar.length) return;
-  document.querySelectorAll('[data-akt]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.akt === aktivitet)));
-  $('tider').innerHTML = dagar.map(([d, namn]) => {
-    const pris = Object.fromEntries(priser[d]);
-    const slots = [];
-    for (let s = a.fran; s + a.tim <= a.till; s++) {
-      const h = Array.from({length: a.tim}, (_, k) => pris[s + k]);
-      if (h.some(v => v == null)) continue;
-      const snittEl = h.reduce((x, v) => x + elOre(v, c), 0) / a.tim;  // öre/kWh inkl. moms
-      slots.push({s, kr: a.kwh * snittEl / 100, forbi: d === now.date && s < now.hour});
-    }
-    const aktuella = slots.filter(x => !x.forbi);
-    if (!aktuella.length) return `<div class="tdag"><div class="lab">${namn}</div><div class="mute">Fönstret ${a.fran}–${a.till} har redan passerat.</div></div>`;
-    const bast = aktuella.reduce((m, x) => x.kr < m.kr ? x : m), samst = aktuella.reduce((m, x) => x.kr > m.kr ? x : m);
-    const max = Math.max(...slots.map(x => x.kr));
-    const tid = s => `${String(s).padStart(2, '0')}–${String(s + a.tim).padStart(2, '0')}`;
-    const mat = Array.from({length: MATLAGNING.till - MATLAGNING.fran}, (_, k) => pris[MATLAGNING.fran + k]).filter(v => v != null);
-    const dygnSnitt = Object.values(pris).reduce((x, v) => x + elOre(v, c), 0) / Object.values(pris).length;
-    const matOre = mat.length ? mat.reduce((x, v) => x + elOre(v, c), 0) / mat.length : null;
-    return `<div class="tdag">
-      <div class="lab">${namn}</div>
-      <div class="tbast"><b>${tid(bast.s)}</b> ${fmt(bast.kr)} kr${samst.kr - bast.kr >= 0.05 ? ` · ${fmt(samst.kr - bast.kr)} kr billigare än ${tid(samst.s)}` : ''}</div>
-      <div class="slots">${slots.map(x => `<div class="slot ${x === bast ? 'bast' : ''} ${x === samst && samst !== bast ? 'dyr' : ''} ${x.forbi ? 'forbi' : ''}"><span>Start ${tid(x.s)}</span><i><span style="width:${x.kr / max * 100}%"></span></i><b>${fmt(x.kr)} kr</b></div>`).join('')}</div>
-      ${matOre != null ? `<div class="mat">Matlagning ${MATLAGNING.fran}–${MATLAGNING.till}: <b>${fmt(matOre)} öre/kWh</b>, ${matOre > dygnSnitt ? `${fmt(matOre - dygnSnitt)} öre över` : `${fmt(dygnSnitt - matOre)} öre under`} dygnets snitt (≈ ${fmt(MATLAGNING.kwh * matOre / 100)} kr för ${fmt(MATLAGNING.kwh)} kWh)</div>` : ''}
-    </div>`;
-  }).join('');
-  $('tiderNote').textContent = `${a.namn}: ca ${fmt(a.kwh)} kWh på ${a.tim} timmar, start och slut inom ${String(a.fran).padStart(2, '0')}–${a.till}. Kronor = elpriset (Tibber, inkl. moms) – nät och skatt är samma oavsett tid.`;
-}
 const KOSTNADSFALT = [
   ['nat_fast_kr_ar', 'Elnät, fast avgift', 'kr/år'],
   ['nat_overforing_ore', 'Elnät, överföring', 'öre/kWh'],
@@ -752,7 +683,6 @@ $('reset').onclick = () => { draft = JSON.parse(JSON.stringify(saved)); render()
 $('reload').onclick = () => { location.href = location.pathname + '?t=' + Date.now(); };
 const satVy = v => { prisVy = v; store.set('elpanel.prisvy', v); render(); if (chartSel != null) visaTimme(chartSel); };
 $('vySpot').onclick = () => satVy('spot');
-document.querySelectorAll('[data-akt]').forEach(b => b.onclick = () => { aktivitet = b.dataset.akt; store.set('elpanel.aktivitet', aktivitet); render(); });
 const satSpann = v => { spann = v; store.set('elpanel.spann', v); chartSel = null; $('tip').classList.add('hide'); render(); };
 $('spannIdag').onclick = () => satSpann('idag');
 $('spannTva').onclick = () => satSpann('tva');
