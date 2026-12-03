@@ -312,7 +312,8 @@ function render() {
   const ladd = state.laddning || {};
   const kwhAt = (src, d, h) => ((src[d] || []).find(r => r[0] === h) || [])[1];
   const krAt = (d, h) => ((forb[d] || []).find(r => r[0] === h) || [])[2];
-  const p = dagar.flatMap(([d, namn]) => plan(priser[d] || [], c).map((x, i) => ({...x, d, start: i === 0 ? namn : null, kwh: kwhAt(forb, d, x.h), bil: kwhAt(ladd, d, x.h), kr: krAt(d, x.h)})));
+  const pulsAt = (d, h) => ((forb[d] || []).find(r => r[0] === h) || [])[3] === 'p';
+  const p = dagar.flatMap(([d, namn]) => plan(priser[d] || [], c).map((x, i) => ({...x, d, start: i === 0 ? namn : null, kwh: kwhAt(forb, d, x.h), bil: kwhAt(ladd, d, x.h), kr: krAt(d, x.h), puls: pulsAt(d, x.h)})));
   renderForbrukning(now, priser, forb, ladd);
   renderManad(c, now, forb);
   const cur = plan(priser[now.date] || [], c).find(x => x.h === now.hour);
@@ -505,7 +506,7 @@ function visaTimme(i) {
   let h = `<div class="t">${dag} ${tim}</div>`;
   h += rad('Spotpris (exkl. moms)', `${fmt(x.ore)} öre`) + rad('Elpris (Tibber)', `${fmt(elOre(x.ore))} öre`) + rad('Totalpris', `${fmt(totalOre(x.ore))} öre`) + rad('Läge', MODES[x.mode]);
   if (typeof x.kwh === 'number') {
-    h += rad('Hela huset', `${fmt(x.kwh)} kWh`);
+    h += rad(x.puls ? 'Hela huset (Pulse)' : 'Hela huset', `${fmt(x.kwh)} kWh`);
     if (typeof x.bil === 'number' && x.bil > 0.05) h += rad('varav elbil', `${fmt(x.bil)} kWh`);
     h += rad(prisVy === 'total' ? 'Kostnad, allt inräknat' : 'Kostnad, Tibber', `${fmt(kostnadKr(x.kwh, x.ore, typeof x.kr === 'number' ? x.kr : null))} kr`);
   } else if (typeof x.bil === 'number' && x.bil > 0.05) {
@@ -513,6 +514,7 @@ function visaTimme(i) {
   } else {
     h += `<div style="margin-top:4px">${x.d > chartData.now.date || (x.d === chartData.now.date && x.h >= chartData.now.hour) ? 'Ingen förbrukning än' : 'Förbrukning saknas (Tibber släpar ibland)'}</div>`;
   }
+  if (x.puls) h += '<div style="margin-top:4px">Preliminärt från Tibber Pulse – ersätts när nätbolagets värde kommer.</div>';
   tip.innerHTML = h; tip.classList.remove('hide');
   const cx = chartGeo.L + i * chartGeo.bw + chartGeo.bw / 2, tw = tip.offsetWidth;
   tip.style.left = `${Math.max(0, Math.min(chartGeo.W - tw, cx > chartGeo.W / 2 ? cx - tw - 12 : cx + 12))}px`;
