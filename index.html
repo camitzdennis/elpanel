@@ -679,7 +679,8 @@ async function save(apply) {
 $('save').onclick = () => save(false);
 $('saveApply').onclick = () => save(true);
 $('reset').onclick = () => { draft = JSON.parse(JSON.stringify(saved)); render(); };
-$('reload').onclick = () => load();
+// Laddar om hela sidan (med cache-brytare så att en ny version av panelen också hämtas).
+$('reload').onclick = () => { location.href = location.pathname + '?t=' + Date.now(); };
 const satVy = v => { prisVy = v; store.set('elpanel.prisvy', v); render(); if (chartSel != null) visaTimme(chartSel); };
 $('vySpot').onclick = () => satVy('spot');
 const satSpann = v => { spann = v; store.set('elpanel.spann', v); chartSel = null; $('tip').classList.add('hide'); render(); };
