@@ -124,6 +124,15 @@ h3{font-size:16px;margin:22px 0 6px}
 .lsetup{grid-column:1/-1;display:flex;gap:8px;flex-wrap:wrap;align-items:center;font-size:14px;color:var(--mute)}
 .lsetup input{font:inherit;font-size:16px;color:var(--ink);background:var(--soft);border:1px solid var(--line);border-radius:10px;padding:10px 12px;min-height:44px;flex:1;min-width:200px}
 @media(max-width:600px){.live{grid-template-columns:1fr}}
+.yr{--acc:var(--neonCyan);display:grid;gap:6px;padding:14px 14px 10px;border-radius:14px;border:1px solid var(--line);background:rgba(255,255,255,.015)}
+.yr.mill{--acc:var(--neonMag)}
+.yr .row{align-items:baseline}
+.yr b{font-size:16px}
+.yr .diff{font-weight:800;white-space:nowrap}
+.yr .up{color:var(--neonHot)}.yr .down{color:var(--neonCold)}
+.yr svg{width:100%;height:96px;display:block}
+.yr .sum{font-size:13px;color:var(--mute)}
+.yr .sum b{font-size:13px;color:var(--ink)}
 .runs{list-style:none;margin:0;padding:0}
 .runs li{display:flex;gap:12px;padding:10px 0;border-bottom:1px solid var(--line);align-items:baseline;flex-wrap:wrap}
 .runs a{color:inherit;font-weight:600}
@@ -235,6 +244,13 @@ h3{font-size:16px;margin:22px 0 6px}
     <p class="mute" id="devNote"></p>
   </section>
 
+  <section class="card hide" id="arCard">
+    <div class="row"><h2>Enheterna över året</h2><span class="legend" style="margin:0"><span><i style="background:linear-gradient(90deg,var(--neonCyan) 50%,var(--neonMag) 50%)"></i>I år</span><span><i style="background:var(--ink);opacity:.25"></i>I fjol</span></span></div>
+    <p id="arTot" style="margin:-4px 0 14px"></p>
+    <div class="grid" id="arGrid"></div>
+    <p class="mute" id="arNote" style="margin:12px 0 0"></p>
+  </section>
+
   <section class="card">
     <div class="row"><h2>Inställningar</h2>
       <label class="switch"><input type="checkbox" id="pause"> Pausa styrningen</label>
@@ -272,7 +288,7 @@ const MODES = {hoj: 'Höj', normal: 'Normal', sank: 'Sänk', paus: 'Pausad'};
 
 let repo = store.get('elpanel.repo') || 'camitzdennis/daikin-elpris';
 let token = store.get('elpanel.token');
-let defaults = {}, saved = {}, draft = {}, state = {};
+let defaults = {}, saved = {}, draft = {}, state = {}, historik = null;
 let prisVy = store.get('elpanel.prisvy') === 'total' ? 'total' : 'spot';
 let spann = store.get('elpanel.spann') === 'idag' ? 'idag' : 'tva';
 /* Totalpris per kWh inkl. moms: (spot + Tibbers påslag) × 1,25 + överföring + energiskatt. */
@@ -344,7 +360,7 @@ function render() {
   const ladd = state.laddning || {};
   const kwhAt = (src, d, h) => ((src[d] || []).find(r => r[0] === h) || [])[1];
   const krAt = (d, h) => ((forb[d] || []).find(r => r[0] === h) || [])[2];
-  const pulsAt = (d, h) => ((forb[d] || []).find(r => r[0] === h) || [])[3] === 'p';
+  const pulsAt = (d, h) => ((forb[d] || []).find(r => r[0] === h) || [])[3] || null;  // 'p' = Pulse, 'u' = uppskattad
   const p = dagar.flatMap(([d, namn]) => plan(priser[d] || [], c).map((x, i) => ({...x, d, start: i === 0 ? namn : null, kwh: kwhAt(forb, d, x.h), bil: kwhAt(ladd, d, x.h), kr: krAt(d, x.h), puls: pulsAt(d, x.h)})));
   renderForbrukning(now, priser, forb, ladd);
   renderManad(c, now, forb);
@@ -362,6 +378,7 @@ function render() {
   chartData = {p, now, paslag: ({...(defaults.kostnad || {}), ...(c.kostnad || {})}).tibber_paslag_ore ?? 12.5};
   drawChart();
   renderDevices(c, mode);
+  renderAr();
   renderSettings(c);
   renderNatt(c);
   if (!document.activeElement || !document.activeElement.dataset || !document.activeElement.dataset.cost) renderCosts(c);
@@ -538,7 +555,7 @@ function visaTimme(i) {
   let h = `<div class="t">${dag} ${tim}</div>`;
   h += rad('Spotpris (exkl. moms)', `${fmt(x.ore)} öre`) + rad('Elpris (Tibber)', `${fmt(elOre(x.ore))} öre`) + rad('Totalpris', `${fmt(totalOre(x.ore))} öre`) + rad('Läge', MODES[x.mode]);
   if (typeof x.kwh === 'number') {
-    h += rad(x.puls ? 'Hela huset (Pulse)' : 'Hela huset', `${fmt(x.kwh)} kWh`);
+    h += rad(x.puls === 'u' ? 'Hela huset (uppskattat)' : x.puls ? 'Hela huset (Pulse)' : 'Hela huset', `${x.puls === 'u' ? '≈ ' : ''}${fmt(x.kwh)} kWh`);
     if (typeof x.bil === 'number' && x.bil > 0.05) h += rad('varav elbil', `${fmt(x.bil)} kWh`);
     h += rad(prisVy === 'total' ? 'Kostnad, allt inräknat' : 'Kostnad, Tibber', `${fmt(kostnadKr(x.kwh, x.ore, typeof x.kr === 'number' ? x.kr : null))} kr`);
   } else if (typeof x.bil === 'number' && x.bil > 0.05) {
@@ -546,7 +563,8 @@ function visaTimme(i) {
   } else {
     h += `<div style="margin-top:4px">${x.d > chartData.now.date || (x.d === chartData.now.date && x.h >= chartData.now.hour) ? 'Ingen förbrukning än' : 'Förbrukning saknas (Tibber släpar ibland)'}</div>`;
   }
-  if (x.puls) h += '<div style="margin-top:4px">Preliminärt från Tibber Pulse – ersätts när nätbolagets värde kommer.</div>';
+  if (x.puls === 'u') h += '<div style="margin-top:4px">Nätbolaget har inte levererat timmen än. Pulse vet summan för flera timmar i rad, så den är fördelad lika – ersätts när E.ON:s värde kommer.</div>';
+  else if (x.puls) h += '<div style="margin-top:4px">Preliminärt från Tibber Pulse – ersätts när nätbolagets värde kommer.</div>';
   tip.innerHTML = h; tip.classList.remove('hide');
   const cx = chartGeo.L + i * chartGeo.bw + chartGeo.bw / 2, tw = tip.offsetWidth;
   tip.style.left = `${Math.max(0, Math.min(chartGeo.W - tw, cx > chartGeo.W / 2 ? cx - tw - 12 : cx + 12))}px`;
@@ -600,6 +618,49 @@ function dygnsPris(d) {
   if (kwh > 0) return med.reduce((a, r) => a + (kostnadKr(r[1], spot[r[0]], r[2]) || 0), 0) / kwh * 100;
   const v = Object.values(spot);
   return v.length ? v.reduce((a, s) => a + visatPris(s), 0) / v.length : null;
+}
+/* ---------- Enheterna över året (data/historik.json, uppdateras varje natt) ---------- */
+const MAN = ['jan', 'feb', 'mar', 'apr', 'maj', 'jun', 'jul', 'aug', 'sep', 'okt', 'nov', 'dec'];
+function renderAr() {
+  const hist = historik || {}, now = stockholm(), ar = +now.date.slice(0, 4), man = +now.date.slice(5, 7);
+  const serier = [];
+  const lagg = (kalla, namn, rader) => {
+    const v = Object.fromEntries(rader), iAr = [], iFjol = [];
+    for (let m = 1; m <= 12; m++) { const k = String(m).padStart(2, '0'); iAr.push(v[`${ar}-${k}`] ?? null); iFjol.push(v[`${ar - 1}-${k}`] ?? null); }
+    if (![...iAr, ...iFjol].some(x => x > 0.5)) return;
+    serier.push({kalla, namn, iAr, iFjol});
+  };
+  for (const [namn, d] of Object.entries(hist.daikin || {})) lagg('daikin', namn, d);
+  for (const [namn, d] of Object.entries(hist.mill || {})) lagg('mill', namn, d.manad || []);
+  $('arCard').classList.toggle('hide', !serier.length);
+  if (!serier.length) return;
+  // Bara hela månader i summan, så i år och i fjol jämförs på samma villkor.
+  const hela = man - 1, summa = a => a.slice(0, hela).reduce((s, x) => s + (x || 0), 0);
+  serier.forEach(s => { s.ytd = summa(s.iAr); s.fjol = summa(s.iFjol); });
+  serier.sort((a, b) => b.ytd - a.ytd);
+  const max = Math.max(1, ...serier.flatMap(s => [...s.iAr, ...s.iFjol].map(x => x || 0)));
+  const W = 300, H = 96, B = 14, bw = W / 12;
+  const period = hela ? `jan–${MAN[hela - 1]}` : '';
+  const tAr = serier.reduce((a, s) => a + s.ytd, 0), tFjol = serier.reduce((a, s) => a + s.fjol, 0), tD = tAr - tFjol;
+  $('arTot').innerHTML = hela ? `Alla enheter ${period}: <b>${kr(tAr)} kWh</b> i år mot ${kr(tFjol)} kWh i fjol – <b class="${tD > 0 ? 'bad' : 'ok'}">${tD > 0 ? '+' : '−'}${kr(Math.abs(tD))} kWh</b>.` : '';
+  $('arGrid').innerHTML = serier.map(s => {
+    let svg = '';
+    for (let i = 0; i < 12; i++) {
+      const x = i * bw, f = s.iFjol[i] || 0, a = s.iAr[i], hf = f / max * (H - B - 4), ha = (a || 0) / max * (H - B - 4);
+      const pagar = i === man - 1;
+      svg += `<g><title>${MAN[i]}: i år ${a == null || i >= man ? '–' : fmt(a) + ' kWh' + (pagar ? ' (pågår)' : '')} · i fjol ${fmt(f)} kWh</title>`
+        + `<rect x="${x}" y="0" width="${bw}" height="${H}" fill="transparent"/>`
+        + `<rect x="${x + bw * .14}" y="${H - B - hf}" width="${bw * .36}" height="${hf}" rx="1.5" fill="var(--ink)" opacity=".22"/>`
+        + (i < man ? `<rect x="${x + bw * .5}" y="${H - B - ha}" width="${bw * .36}" height="${ha}" rx="1.5" fill="var(--acc)" opacity="${pagar ? .45 : 1}"/>` : '')
+        + `<text x="${x + bw / 2}" y="${H - 2}" text-anchor="middle" font-size="9.5" fill="var(--mute)">${MAN[i][0].toUpperCase()}</text></g>`;
+    }
+    const dk = s.ytd - s.fjol, pct = s.fjol >= 30 ? Math.round(dk / s.fjol * 100) : null;
+    const diffTxt = hela ? `<span class="diff ${dk > 20 ? 'up' : dk < -20 ? 'down' : ''}">${dk > 0 ? '+' : dk < 0 ? '−' : '±'}${kr(Math.abs(dk))} kWh${pct != null ? `<span class="mute" style="font-weight:600"> (${pct > 0 ? '+' : ''}${pct} %)</span>` : ''}</span>` : '';
+    return `<div class="yr ${s.kalla}"><div class="row"><b>${esc(s.namn)}</b>${diffTxt}</div>
+      <svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" role="img" aria-label="${esc(s.namn)}: förbrukning per månad i år och i fjol">${svg}</svg>
+      <div class="sum">${period ? `${period}: <b>${kr(s.ytd)} kWh</b> i år · ${kr(s.fjol)} kWh i fjol` : 'Första månaden på året pågår'}</div></div>`;
+  }).join('');
+  $('arNote').textContent = `Alla diagram har samma skala, så de går att jämföra med varandra. Skillnaden jämför hela månader (${period || '–'}) med samma månader i fjol; innevarande månad är svagare och räknas inte. Daikin enligt pumparnas egen mätare, Mill enligt elementen. Uppdateras varje natt.`;
 }
 function nattInst(c) { return {pa: false, fran: 23, till: 6, temp: 5, ...(defaults.natt || {}), ...(c.natt || {})}; }
 function arNatt(c, h) { const n = nattInst(c); if (!n.pa) return false; return n.fran > n.till ? (h >= n.fran || h < n.till) : (h >= n.fran && h < n.till); }
@@ -819,6 +880,7 @@ async function load() {
     const [def, inst, st] = await Promise.all([
       gh('/contents/installningar.json', {raw: true}).then(JSON.parse), getVar('DAIKIN_INSTALLNINGAR'), getVar('DAIKIN_TILLSTAND')]);
     defaults = def; saved = inst; draft = JSON.parse(JSON.stringify(inst)); state = st;
+    historik = await gh('/contents/data/historik.json', {raw: true, allow404: true}).then(t => t ? JSON.parse(t) : null).catch(() => null);
     await fyllPriser();
     $('actionsLink').href = `https://github.com/${repo}/actions`;
     show(true); render(); loadRuns(); pulsStart();
