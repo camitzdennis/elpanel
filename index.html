@@ -108,6 +108,22 @@ button:focus-visible,input:focus-visible{outline:3px solid var(--cold);outline-o
 .costs input{font:inherit;font-size:16px;font-weight:700;color:var(--ink);background:var(--soft);border:1px solid var(--line);border-radius:10px;padding:10px 12px;min-height:44px;width:100%}
 h3{font-size:16px;margin:22px 0 6px}
 @media(max-width:700px){.mon{grid-template-columns:1fr}.part{grid-template-columns:minmax(0,1fr) 70px 70px}}
+.live{display:grid;grid-template-columns:auto minmax(0,1fr);gap:6px 22px;align-items:center;padding:14px 18px;border:1px solid var(--line);border-radius:16px;background:linear-gradient(180deg,var(--card2),var(--card));margin-bottom:18px}
+.live .w{font-size:34px;font-weight:800;line-height:1;white-space:nowrap;letter-spacing:-.02em}
+.live .w small{font-size:16px;color:var(--mute);margin-left:4px;font-weight:700}
+.live .lab{display:flex;align-items:center;gap:7px}
+.livedot{width:8px;height:8px;border-radius:50%;background:var(--mute)}
+.livedot.on{background:var(--neonCyan);animation:puls 2s ease-in-out infinite}
+@keyframes puls{50%{opacity:.35}}
+@media(prefers-reduced-motion:reduce){.livedot.on{animation:none}}
+.lmeta{display:grid;gap:8px}
+.lbar{height:8px;border-radius:99px;background:rgba(255,255,255,.06);overflow:hidden}
+.lbar span{display:block;height:100%;border-radius:99px;background:var(--neonCyan);transition:width .6s}
+.lrow{display:flex;flex-wrap:wrap;gap:4px 18px;font-size:14px;color:var(--mute)}
+.lrow b{color:var(--ink);white-space:nowrap}
+.lsetup{grid-column:1/-1;display:flex;gap:8px;flex-wrap:wrap;align-items:center;font-size:14px;color:var(--mute)}
+.lsetup input{font:inherit;font-size:16px;color:var(--ink);background:var(--soft);border:1px solid var(--line);border-radius:10px;padding:10px 12px;min-height:44px;flex:1;min-width:200px}
+@media(max-width:600px){.live{grid-template-columns:1fr}}
 .runs{list-style:none;margin:0;padding:0}
 .runs li{display:flex;gap:12px;padding:10px 0;border-bottom:1px solid var(--line);align-items:baseline;flex-wrap:wrap}
 .runs a{color:inherit;font-weight:600}
@@ -147,6 +163,22 @@ h3{font-size:16px;margin:22px 0 6px}
       <button class="btn" id="reload" type="button">Uppdatera</button>
     </div>
   </header>
+
+  <section class="live" id="live" aria-live="polite">
+    <div>
+      <div class="lab"><span class="livedot" id="liveDot"></span>Effekt just nu</div>
+      <div class="w" id="liveW">–</div>
+    </div>
+    <div class="lmeta">
+      <div class="lbar" title="Andel av huvudsäkringens kapacitet"><span id="liveBar" style="width:0"></span></div>
+      <div class="lrow" id="liveRow"><span>Kopplar till Tibber Pulse…</span></div>
+    </div>
+    <form class="lsetup hide" id="liveSetup">
+      <span>Visa effekten i realtid från Tibber Pulse:</span>
+      <input id="liveToken" type="password" autocomplete="off" placeholder="Tibber-token (developer.tibber.com)">
+      <button class="btn" type="submit">Koppla</button>
+    </form>
+  </section>
 
   <section class="card">
     <div class="now">
@@ -689,7 +721,69 @@ const satSpann = v => { spann = v; store.set('elpanel.spann', v); chartSel = nul
 $('spannIdag').onclick = () => satSpann('idag');
 $('spannTva').onclick = () => satSpann('tva');
 $('vyTotal').onclick = () => satVy('total');
-$('logout').onclick = () => { store.del('elpanel.token'); token = null; show(false); };
+$('logout').onclick = () => { store.del('elpanel.token'); store.del('elpanel.tibber'); if (pulsWs) { pulsWs.onclose = null; pulsWs.close(); pulsWs = null; } token = null; show(false); };
+
+/* ---------- Realtid från Tibber Pulse ----------
+   Ansluter direkt från webbläsaren till Tibbers websocket. Kopplas ner när fliken inte syns. */
+const SAKRING_KW = 13.8;  // 20 A × 3 faser × 230 V
+let pulsWs = null, pulsSenast = 0, pulsUrl = null, pulsHem = null;
+function visaPuls(m) {
+  pulsSenast = Date.now();
+  const kw = (m.power || 0) / 1000;
+  $('liveW').innerHTML = kw >= 1 ? `${fmt(kw)}<small>kW</small>` : `${Math.round(m.power || 0)}<small>W</small>`;
+  $('liveBar').style.width = `${Math.min(100, kw / SAKRING_KW * 100)}%`;
+  $('liveBar').style.background = kw / SAKRING_KW > 0.8 ? 'var(--neonHot)' : 'var(--neonCyan)';
+  $('liveDot').classList.add('on');
+  const delar = [
+    `<span>Denna timme <b>${fmt(m.accumulatedConsumptionLastHour)} kWh</b></span>`,
+    `<span>Idag <b>${fmt(m.accumulatedConsumption)} kWh</b></span>`,
+  ];
+  if (m.accumulatedCost != null) delar.push(`<span>Kostnad idag <b>${fmt(m.accumulatedCost)} kr</b></span>`);
+  if (m.minPower != null && m.maxPower != null) delar.push(`<span>Idag min/max <b>${fmt(m.minPower / 1000)}–${fmt(m.maxPower / 1000)} kW</b></span>`);
+  $('liveRow').innerHTML = delar.join('');
+}
+async function pulsStart() {
+  const tok = store.get('elpanel.tibber');
+  $('liveSetup').classList.toggle('hide', !!tok);
+  if (!tok) { $('liveRow').innerHTML = '<span>Inte kopplad.</span>'; return; }
+  if (pulsWs || document.hidden) return;
+  try {
+    if (!pulsUrl) {
+      const r = await fetch('https://api.tibber.com/v1-beta/gql', {method: 'POST', headers: {Authorization: `Bearer ${tok}`, 'Content-Type': 'application/json'},
+        body: JSON.stringify({query: '{ viewer { websocketSubscriptionUrl homes { id features { realTimeConsumptionEnabled } } } }'})});
+      if (r.status === 401) throw new Error('Tibber godtog inte tokenen');
+      const j = await r.json(), v = j.data && j.data.viewer;
+      const hem = v && (v.homes || []).find(h => h.features && h.features.realTimeConsumptionEnabled);
+      if (!hem) throw new Error('Hittar ingen Pulse på kontot');
+      pulsUrl = v.websocketSubscriptionUrl; pulsHem = hem.id;
+    }
+    const ws = new WebSocket(pulsUrl, 'graphql-transport-ws');
+    pulsWs = ws;
+    ws.onopen = () => ws.send(JSON.stringify({type: 'connection_init', payload: {token: tok}}));
+    ws.onmessage = e => {
+      const msg = JSON.parse(e.data);
+      if (msg.type === 'connection_ack') ws.send(JSON.stringify({id: '1', type: 'subscribe', payload: {query:
+        `subscription { liveMeasurement(homeId: "${pulsHem}") { timestamp power accumulatedConsumption accumulatedConsumptionLastHour accumulatedCost minPower maxPower } }`}}));
+      else if (msg.type === 'next' && msg.payload && msg.payload.data) visaPuls(msg.payload.data.liveMeasurement);
+      else if (msg.type === 'error') $('liveRow').innerHTML = `<span class="bad">Pulse: ${esc(JSON.stringify(msg.payload).slice(0, 120))}</span>`;
+    };
+    ws.onclose = () => { pulsWs = null; $('liveDot').classList.remove('on'); if (!document.hidden) setTimeout(pulsStart, 15000); };
+  } catch (err) {
+    pulsWs = null;
+    $('liveRow').innerHTML = `<span class="bad">${esc(err.message)}</span>`;
+    if (/godtog/.test(err.message)) { store.del('elpanel.tibber'); $('liveSetup').classList.remove('hide'); }
+  }
+}
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) { if (pulsWs) { const w = pulsWs; pulsWs = null; w.onclose = null; w.close(); $('liveDot').classList.remove('on'); } }
+  else pulsStart();
+});
+setInterval(() => { if (pulsSenast && Date.now() - pulsSenast > 90000) $('liveDot').classList.remove('on'); }, 15000);
+$('liveSetup').addEventListener('submit', e => {
+  e.preventDefault();
+  const v = $('liveToken').value.trim(); if (!v) return;
+  store.set('elpanel.tibber', v); $('liveToken').value = ''; pulsUrl = null; pulsStart();
+});
 
 /* ---------- Laddning ---------- */
 /* Saknas sparade priser (t.ex. före första körningen) hämtas de direkt från elprisetjustnu.se. */
@@ -727,7 +821,7 @@ async function load() {
     defaults = def; saved = inst; draft = JSON.parse(JSON.stringify(inst)); state = st;
     await fyllPriser();
     $('actionsLink').href = `https://github.com/${repo}/actions`;
-    show(true); render(); loadRuns();
+    show(true); render(); loadRuns(); pulsStart();
   } catch (err) {
     show(false);
     $('loginMsg').className = 'msg bad';
