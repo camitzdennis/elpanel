@@ -688,10 +688,10 @@ function renderDevices(c, mode) {
           ${info.status && !['styrs', 'styrs inte'].includes(info.status) ? `<span class="bad">${esc(info.status)}</span>` : ''}
         </div>
       </div>
-      ${ds.styr && !ds.hojning && !ds.sankning ? '<div class="note">◆ Hålls jämn – följer inte elpriset</div>' : ''}
       ${u ? `<div class="bars">${stapel('Igår', u.igar, 'y', pris.igar)}${stapel('Idag', u.idag, '', pris.idag)}</div>` : ''}
       <div class="ctrl"><label class="switch"><input type="checkbox" data-styr="${esc(id)}" ${ds.styr ? 'checked' : ''}> Styr</label>
       ${ds.styr ? `<span title="Normaltemperatur">${stepper('bas:' + id, ds.bas, ' °C')}</span>` : ''}</div>
+      ${ds.styr ? `<label class="switch" style="min-height:32px;font-size:14px;font-weight:500"><input type="checkbox" data-pris="${esc(id)}" ${ds.hojning || ds.sankning ? 'checked' : ''}> Följer elpriset${ds.hojning || ds.sankning ? ` <span class="mute">(${ds.hojning ? '+' + fmt(ds.hojning) : ''}${ds.hojning && ds.sankning ? ' / ' : ''}${ds.sankning ? '−' + fmt(ds.sankning) : ''} °C)</span>` : ' <span class="mute">– hålls jämn</span>'}</label>` : ''}
       ${kalla === 'mill' && ds.styr && nattInst(c).pa ? `<label class="switch" style="min-height:32px;font-size:14px;font-weight:500"><input type="checkbox" data-natt="${esc(id)}" ${nattUndantag ? '' : 'checked'}> Nattsänkning ${String(nattInst(c).fran).padStart(2, '0')}–${String(nattInst(c).till).padStart(2, '0')}</label>` : ''}
     </div>`);
   }
@@ -746,6 +746,13 @@ document.addEventListener('change', e => {
   }
   if (e.target.id === 'pause') { draft.pausad = e.target.checked; render(); }
   if (e.target.id === 'nattPa') { draft.natt = {...nattInst(cfg()), pa: e.target.checked}; render(); }
+  if (e.target.dataset.pris) {
+    const [kalla, namn] = e.target.dataset.pris.split('::'), g = KALLOR[kalla].grupp;
+    setDevice(kalla, namn, e.target.checked ? {} : {hojning: 0, sankning: 0});
+    // Följer elpriset = ärver de gemensamma höjnings-/sänkningsvärdena.
+    if (e.target.checked) { delete draft[g][namn].hojning; delete draft[g][namn].sankning; }
+    render();
+  }
   if (e.target.dataset.natt) {
     const [kalla, namn] = e.target.dataset.natt.split('::');
     setDevice(kalla, namn, {natt: e.target.checked});
