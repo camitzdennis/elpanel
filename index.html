@@ -130,7 +130,12 @@ h3{font-size:16px;margin:22px 0 6px}
 .yr b{font-size:16px}
 .yr .diff{font-weight:800;white-space:nowrap}
 .yr .up{color:var(--neonHot)}.yr .down{color:var(--neonCold)}
-.yr svg{width:100%;height:96px;display:block}
+.yr svg{width:100%;height:120px;display:block;touch-action:pan-y;cursor:crosshair}
+.yr .hl{fill:var(--ink);opacity:0}
+.yr .hl.on{opacity:.07}
+.yr .sum.info b.ar{color:var(--acc)}
+#arGrid{grid-template-columns:repeat(2,minmax(0,1fr))}
+@media (max-width:640px){#arGrid{grid-template-columns:1fr}}
 .yr .sum{font-size:13px;color:var(--mute)}
 .yr .sum b{font-size:13px;color:var(--ink)}
 .runs{list-style:none;margin:0;padding:0}
@@ -639,7 +644,8 @@ function renderAr() {
   serier.forEach(s => { s.ytd = summa(s.iAr); s.fjol = summa(s.iFjol); });
   serier.sort((a, b) => b.ytd - a.ytd);
   const max = Math.max(1, ...serier.flatMap(s => [...s.iAr, ...s.iFjol].map(x => x || 0)));
-  const W = 300, H = 96, B = 14, bw = W / 12;
+  const W = 300, H = 120, B = 14, bw = W / 12;
+  arSerier = serier;
   const period = hela ? `jan–${MAN[hela - 1]}` : '';
   const tAr = serier.reduce((a, s) => a + s.ytd, 0), tFjol = serier.reduce((a, s) => a + s.fjol, 0), tD = tAr - tFjol;
   $('arTot').innerHTML = hela ? `Alla enheter ${period}: <b>${kr(tAr)} kWh</b> i år mot ${kr(tFjol)} kWh i fjol – <b class="${tD > 0 ? 'bad' : 'ok'}">${tD > 0 ? '+' : '−'}${kr(Math.abs(tD))} kWh</b>.` : '';
@@ -648,20 +654,46 @@ function renderAr() {
     for (let i = 0; i < 12; i++) {
       const x = i * bw, f = s.iFjol[i] || 0, a = s.iAr[i], hf = f / max * (H - B - 4), ha = (a || 0) / max * (H - B - 4);
       const pagar = i === man - 1;
-      svg += `<g><title>${MAN[i]}: i år ${a == null || i >= man ? '–' : fmt(a) + ' kWh' + (pagar ? ' (pågår)' : '')} · i fjol ${fmt(f)} kWh</title>`
-        + `<rect x="${x}" y="0" width="${bw}" height="${H}" fill="transparent"/>`
+      svg += `<g><rect class="hl" data-m="${i}" x="${x}" y="0" width="${bw}" height="${H - B + 2}" rx="3"/>`
         + `<rect x="${x + bw * .14}" y="${H - B - hf}" width="${bw * .36}" height="${hf}" rx="1.5" fill="var(--ink)" opacity=".22"/>`
         + (i < man ? `<rect x="${x + bw * .5}" y="${H - B - ha}" width="${bw * .36}" height="${ha}" rx="1.5" fill="var(--acc)" opacity="${pagar ? .45 : 1}"/>` : '')
         + `<text x="${x + bw / 2}" y="${H - 2}" text-anchor="middle" font-size="9.5" fill="var(--mute)">${MAN[i][0].toUpperCase()}</text></g>`;
     }
     const dk = s.ytd - s.fjol, pct = s.fjol >= 30 ? Math.round(dk / s.fjol * 100) : null;
     const diffTxt = hela ? `<span class="diff ${dk > 20 ? 'up' : dk < -20 ? 'down' : ''}">${dk > 0 ? '+' : dk < 0 ? '−' : '±'}${kr(Math.abs(dk))} kWh${pct != null ? `<span class="mute" style="font-weight:600"> (${pct > 0 ? '+' : ''}${pct} %)</span>` : ''}</span>` : '';
-    return `<div class="yr ${s.kalla}"><div class="row"><b>${esc(s.namn)}</b>${diffTxt}</div>
+    s.standard = period ? `${period}: <b>${kr(s.ytd)} kWh</b> i år · ${kr(s.fjol)} kWh i fjol` : 'Första månaden på året pågår';
+    return `<div class="yr ${s.kalla}" data-yr="${serier.indexOf(s)}"><div class="row"><b>${esc(s.namn)}</b>${diffTxt}</div>
       <svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" role="img" aria-label="${esc(s.namn)}: förbrukning per månad i år och i fjol">${svg}</svg>
-      <div class="sum">${period ? `${period}: <b>${kr(s.ytd)} kWh</b> i år · ${kr(s.fjol)} kWh i fjol` : 'Första månaden på året pågår'}</div></div>`;
+      <div class="sum">${s.standard}</div></div>`;
   }).join('');
   $('arNote').textContent = `Alla diagram har samma skala, så de går att jämföra med varandra. Skillnaden jämför hela månader (${period || '–'}) med samma månader i fjol; innevarande månad är svagare och räknas inte. Daikin enligt pumparnas egen mätare, Mill enligt elementen. Uppdateras varje natt.`;
 }
+let arSerier = [];
+function arVisa(kort, m) {
+  const s = arSerier[+kort.dataset.yr]; if (!s) return;
+  kort.querySelectorAll('.hl').forEach(r => r.classList.toggle('on', +r.dataset.m === m));
+  const sum = kort.querySelector('.sum');
+  if (m == null) { sum.classList.remove('info'); sum.innerHTML = s.standard; return; }
+  const man = +stockholm().date.slice(5, 7), a = m < man ? s.iAr[m] : null, f = s.iFjol[m];
+  const namn = MAN[m][0].toUpperCase() + MAN[m].slice(1) + (m === man - 1 ? ' (pågår)' : '');
+  let txt = `${namn}: <b class="ar">${a == null ? '–' : fmt(a) + ' kWh'}</b> i år · ${f == null ? '–' : fmt(f) + ' kWh'} i fjol`;
+  if (a != null && f != null && m !== man - 1) { const d = a - f; txt += ` · <b class="${d > 0.5 ? 'bad' : d < -0.5 ? 'ok' : ''}">${d > 0 ? '+' : d < 0 ? '−' : '±'}${fmt(Math.abs(d))} kWh</b>`; }
+  sum.classList.add('info'); sum.innerHTML = txt;
+}
+function arManad(svg, e) {
+  const r = svg.getBoundingClientRect();
+  return Math.max(0, Math.min(11, Math.floor((e.clientX - r.left) / r.width * 12)));
+}
+document.addEventListener('pointermove', e => {
+  const svg = e.target.closest && e.target.closest('.yr svg');
+  document.querySelectorAll('.yr').forEach(k => { if (!svg || k !== svg.closest('.yr')) if (k.querySelector('.sum.info')) arVisa(k, null); });
+  if (svg) arVisa(svg.closest('.yr'), arManad(svg, e));
+});
+document.addEventListener('pointerdown', e => {
+  const svg = e.target.closest && e.target.closest('.yr svg');
+  if (svg) arVisa(svg.closest('.yr'), arManad(svg, e));
+  else document.querySelectorAll('.yr').forEach(k => arVisa(k, null));
+});
 function nattInst(c) { return {pa: false, fran: 23, till: 6, temp: 5, ...(defaults.natt || {}), ...(c.natt || {})}; }
 function arNatt(c, h) { const n = nattInst(c); if (!n.pa) return false; return n.fran > n.till ? (h >= n.fran || h < n.till) : (h >= n.fran && h < n.till); }
 function renderDevices(c, mode) {
